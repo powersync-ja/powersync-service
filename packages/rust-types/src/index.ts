@@ -20,6 +20,13 @@ export function loadRustAddon(addonPath: string): typeof RustAddon {
 export declare namespace RustAddon {
   function initializeRust(options: RustInitializationOptions): InitializedRustModule;
 
+  function testDecodeBson(
+    buffer: Uint8Array,
+    isoTimestamps: boolean,
+    fixedBools: boolean,
+    timeValuePrecision?: string
+  ): Record<string, unknown>;
+
   interface RustInitializationOptions {
     /**
      * The winston logger to forward Rust log events to.

@@ -776,12 +776,15 @@ dependencies = [
  "serde_json",
  "string-interner",
  "thiserror",
+ "time",
 ]
 
 [[package]]
 name = "powersync_service_js_addon_shared"
 version = "1.28.3"
 dependencies = [
+ "bson",
+ "bumpalo",
  "log",
  "napi",
  "napi-derive",

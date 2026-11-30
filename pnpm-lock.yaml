@@ -312,6 +312,9 @@ importers:
       '@powersync/service-module-postgres-storage':
         specifier: workspace:*
         version: link:../module-postgres-storage
+      '@powersync/service-rust-types':
+        specifier: workspace:*
+        version: link:../../packages/rust-types
 
   modules/module-mongodb-storage:
     dependencies:

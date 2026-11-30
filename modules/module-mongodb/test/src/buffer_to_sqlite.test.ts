@@ -1,7 +1,9 @@
+import { resolveRustAddonPath } from '@powersync/service-rust-types/testing';
 import {
   CompatibilityContext,
   CompatibilityEdition,
   CompatibilityOption,
+  SqliteRow,
   TimeValuePrecision
 } from '@powersync/service-sync-rules';
 import {
@@ -28,6 +30,7 @@ import {
   LegacySourceRowConverter,
   SourceRowConverter
 } from '@module/replication/SourceRowConverter.js';
+import { loadRustAddon, RustAddon } from '@powersync/service-rust-types';
 
 type Placement = 'top' | 'array' | 'nested';
 type ExpectedPlacements = Record<Placement, unknown>;
@@ -55,6 +58,12 @@ const objectId = new ObjectId('66e834cc91d805df11fa0ecb');
 const uuidBytes = Buffer.from('00112233445566778899aabbccddeeff', 'hex');
 const depth21Expected =
   '{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":1}}}}}}}}}}}}}}}}}}}}}';
+
+const rustModuleTest = test.extend('rust', { scope: 'worker' }, async ({}, { onCleanup }) => {
+  const [path, cleanup] = await resolveRustAddonPath();
+  onCleanup(cleanup);
+  return loadRustAddon(path);
+});
 
 describe('JsonBufferWriter', () => {
   test('writeQuotedUtf8Slice escapes large control-heavy payloads without corruption', () => {
@@ -479,6 +488,13 @@ describe('SourceRowConverter.rawToSqliteRow expected output', () => {
           value: parityCase.expected[placement]
         });
       });
+
+      rustModuleTest(`rust output for ${parityCase.name} as ${placementLabel(placement)}`, ({ rust }) => {
+        expectNormalizedRow(rustConverter(rust, context), parityCase.buildBuffer(placement), {
+          _id: parityCase.expectedId?.(placement) ?? `${parityCase.name}:${placement}`,
+          value: parityCase.expected[placement]
+        });
+      });
     }
   }
 
@@ -759,8 +775,21 @@ describe('SourceRowConverter.rawToSqliteRow malformed BSON lengths', () => {
   });
 });
 
+const parityTest = rustModuleTest.extend('expectRowParity', ({ rust }) => {
+  const convertRust = rustConverter(rust, CONTEXT);
+
+  return function expectRowParity(source: Buffer) {
+    const direct = captureRow(directConverter, source);
+    const legacy = captureRow(legacyConverter, source);
+    const rust = captureRow(convertRust, source);
+
+    expect(direct).toEqual(legacy);
+    expect(rust).toEqual(legacy);
+  };
+});
+
 describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
-  test('matches across randomized supported documents', () => {
+  parityTest('matches across randomized supported documents', ({ expectRowParity }) => {
     const rng = makeRng(0x5eedc0de);
 
     for (let i = 0; i < 150; i++) {
@@ -777,7 +806,7 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
     }
   });
 
-  test('matches on a large nested string that grows the JSON writer buffer', () => {
+  parityTest('matches on a large nested string that grows the JSON writer buffer', ({ expectRowParity }) => {
     const source = BSON.serialize({
       _id: 'large-string',
       value: {
@@ -788,7 +817,7 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
     expectRowParity(source);
   });
 
-  test('matches on escape-heavy keys and values', () => {
+  parityTest('matches on escape-heavy keys and values', ({ expectRowParity }) => {
     const source = BSON.serialize({
       _id: 'escapes',
       'quote"slash\\newline\n': {
@@ -802,7 +831,7 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
     expectRowParity(source);
   });
 
-  test('matches on large escape-heavy nested values serialized from BSON', () => {
+  parityTest('matches on large escape-heavy nested values serialized from BSON', ({ expectRowParity }) => {
     // For this test to work, this must be larger than the default buffer size
     const escapeHeavy = '\u0001'.repeat(1024 * 400);
     const source = BSON.serialize({
@@ -815,7 +844,7 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
     expectRowParity(source);
   });
 
-  test('matches 21 nested object levels', () => {
+  parityTest('matches 21 nested object levels', ({ expectRowParity }) => {
     expectRowParity(
       BSON.serialize({
         _id: 'depth-21',
@@ -826,13 +855,13 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
 });
 
 describe('SourceRowConverter.rawToSqliteRow full output parity', () => {
-  test('matches replicaId when row parity succeeds', () => {
+  parityTest('matches replicaId when row parity succeeds', ({ expectRowParity }) => {
     const source = BSON.serialize({
       _id: 'replica-id',
       value: new Int32(7)
     }) as Buffer;
 
-    expect(captureOutput(directConverter, source)).toEqual(captureOutput(legacyConverter, source));
+    expectRowParity(source);
   });
 
   test('default full output matches expected replicaId and row', () => {
@@ -1029,10 +1058,6 @@ function captureOutput(converter: SourceRowConverter, source: Buffer): OutputCap
   }
 }
 
-function expectRowParity(source: Buffer) {
-  expect(captureRow(directConverter, source)).toEqual(captureRow(legacyConverter, source));
-}
-
 function expectNormalizedRow(converter: SourceRowConverter, source: Buffer, expected: Record<string, unknown>) {
   expect(captureRow(converter, source)).toEqual({
     ok: true,
@@ -1152,4 +1177,20 @@ function deepNestedObject(depth: number): unknown {
     value = { nested: value };
   }
   return value;
+}
+
+function rustConverter(rust: typeof RustAddon, options: CompatibilityContext): SourceRowConverter {
+  const isoTimestamps = options.isEnabled(CompatibilityOption.timestampsIso8601);
+  const fixedBools = options.isEnabled(CompatibilityOption.fixedBooleanInJson);
+  const timeValuePrecision = options.maxTimeValuePrecision?.name;
+
+  return {
+    rawToSqliteRow: function (source: Buffer): { row: SqliteRow; replicaId: any } {
+      const decoded = rust.testDecodeBson(source, isoTimestamps, fixedBools, timeValuePrecision) as SqliteRow;
+      return { row: decoded, replicaId: '' };
+    },
+    documentToSqliteRow: function (): SqliteRow {
+      throw new Error('Function not implemented.');
+    }
+  } satisfies SourceRowConverter;
 }

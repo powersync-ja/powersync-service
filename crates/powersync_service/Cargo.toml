@@ -14,11 +14,12 @@ log = { workspace = true }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
-bumpalo = { version = "3", features = ["collections", "std"] }
+bumpalo = { workspace = true }
 string-interner = { version = "0.20", default-features = false, features = ["std", "inline-more", "backends"] }
 thiserror = "2"
-bson = "3.1.0"
+bson = { workspace = true }
 ryu-js = "1.0.4"
+time = { version = "0.3", features = ["large-dates"] }
 
 [dev-dependencies]
 bson = { version = "3.1.0", features = ["serde"] }
