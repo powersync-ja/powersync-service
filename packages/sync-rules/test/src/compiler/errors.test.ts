@@ -353,6 +353,24 @@ streams:
     expect(compilationErrorsForSingleStream('select *, user_id as id from users')).toStrictEqual([]);
   });
 
+  test('warns when multiple columns have the same name', () => {
+    expect(compilationErrorsForSingleStream('select foo as bar, bar from users')).toStrictEqual([
+      {
+        message: `Column "bar" is shadowed by a later column and won't appear in results.`,
+        source: 'foo',
+        isWarning: true
+      }
+    ]);
+
+    expect(compilationErrorsForSingleStream('SELECT *, 1 AS x FROM (SELECT a AS x FROM users) s')).toStrictEqual([
+      {
+        message: `Column "x" is shadowed by a later column and won't appear in results.`,
+        source: '*',
+        isWarning: true
+      }
+    ]);
+  });
+
   test('request parameter wrong count', () => {
     expect(
       compilationErrorsForSingleStream("select * from users where id = auth.parameter('foo', 'bar')")

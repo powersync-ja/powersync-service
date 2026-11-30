@@ -487,7 +487,8 @@ export class StreamQueryParser {
       return true;
     };
 
-    const addColumn = (expr: SyncExpression, name: string) => {
+    const columnsByName = new Map<string, SourceLocation>();
+    const addColumn = (expr: SyncExpression, name: string, location?: SourceLocation) => {
       for (const dependency of expr.instantiation) {
         if (dependency instanceof RowReference) {
           if (!selectsFrom(dependency.resultSet, dependency.syntacticOrigin)) {
@@ -503,6 +504,19 @@ export class StreamQueryParser {
 
       try {
         this.resultColumns.push(new ExpressionColumnSource(new RowExpression(expr), name));
+
+        const existingWithSameName = columnsByName.get(name);
+        if (existingWithSameName) {
+          // There are multiple columns with the same name, e.g. in `SELECT foo AS bar, bar FROM tbl`. Earlier columns
+          // will never show up in evaluated rows, so this is likely a mistake.
+          existingWithSameName.errors.report(
+            `Column "${name}" is shadowed by a later column and won't appear in results.`,
+            existingWithSameName.location,
+            { isWarning: true }
+          );
+        }
+
+        columnsByName.set(name, location ?? expr.location);
       } catch (e) {
         if (e instanceof InvalidExpressionError) {
           // Invalid dependencies, we've already logged errors for this. Ignore.
@@ -529,8 +543,11 @@ export class StreamQueryParser {
             this.resultColumns.push(StarColumnSource.instance);
           } else {
             // Selecting from a subquery, add all columns.
-            for (const [name, column] of Object.entries(resolved.resultColumns)) {
-              addColumn(new SyncExpression(column, this.nodeLocations), name);
+            for (const [name, resolvedColumn] of Object.entries(resolved.resultColumns)) {
+              addColumn(new SyncExpression(resolvedColumn, this.nodeLocations), name, {
+                location: column,
+                errors: this.errors
+              });
             }
           }
         }
