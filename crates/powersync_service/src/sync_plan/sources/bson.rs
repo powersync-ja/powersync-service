@@ -336,7 +336,7 @@ impl Serialize for SerializeNestedValue<'_, '_, '_> {
                     scope: Some(Self {
                         value: RawBsonRef::Document(scope),
                         context: self.context,
-                        depth: self.depth,
+                        depth: self.depth + 1,
                     }),
                 }
                 .serialize(serializer)
