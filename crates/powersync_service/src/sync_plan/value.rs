@@ -49,7 +49,7 @@ impl<'a> SqliteValue<'a> {
         match self {
             Self::Null { is_undefined: _ } => false,
             Self::Integer(i) => *i != 0,
-            Self::Float(f) => *f != 0.0,
+            Self::Float(f) => !f.is_nan() && *f != 0.0,
             Self::Text(text) => numeric_prefix(text.as_bytes()) != 0.0,
             Self::Blob(blob) => numeric_prefix(blob) != 0.0,
         }
@@ -215,6 +215,7 @@ mod test {
         assert!(!SqliteValue::Integer(0).is_truthy());
         assert!(SqliteValue::Float(0.5).is_truthy());
         assert!(!SqliteValue::Float(0.0).is_truthy());
+        assert!(!SqliteValue::Float(f64::NAN).is_truthy());
 
         for truthy in ["1", " 1abc", "-2", "0.1", ".5", "1e3", "5.", "+3"] {
             assert!(SqliteValue::Text(truthy).is_truthy(), "{truthy}");

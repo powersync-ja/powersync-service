@@ -6,8 +6,8 @@ use std::{
 use crate::sync_plan::{
     ReplicationEmbedder, StringInterner, Symbol,
     expression::{
-        BinaryOperator, CastType, LiteralExpression, ScalarFunction, SqlExpression,
-        TableValuedFunction, UnaryOperator,
+        BinaryOperator, CaseWhenExpression, CastType, LiteralExpression, ScalarFunction,
+        SqlExpression, TableValuedFunction, UnaryOperator, WhenThen,
     },
     plan::{
         RowProjection, StreamDataSource, StreamParameterIndexLookupCreator, TableProcessor,
@@ -176,6 +176,26 @@ pub enum EvaluatorInstruction {
         output_slot: Slot,
     },
 
+    /// Used to implement if-else chains for `CASE WHEN` expressions.
+    ///
+    /// For example, the expression `CASE a WHEN b THEN 'foo' ELSE 'bar' END` (where `a` and `b`
+    /// are columns stored in input slots `$a` and `$b`) is represented by this sequence of
+    /// instructions, with `s0` storing the result:
+    ///
+    ///  1. `Evaluate($a = $b, output_slot: s1)`
+    ///  2. `JumpForward(when_falsy: s1, skip: 3)`
+    ///  3. `Evaluate('foo', output_slot: s2)`
+    ///  4. `Evaluate(Copy(s2), output_slot: s0)`
+    ///  5. `JumpForward(skip: 2)`
+    ///  6. `Evaluate('bar', output_slot: s3)`
+    ///  7. `Evaluate(Copy(s3), output_slot: s0)`
+    JumpForward {
+        /// The amount of instructions, after this one, to skip.
+        skip: usize,
+        /// When set, only jump if memory at the slot contains a falsy value.
+        when_falsy: Option<Slot>,
+    },
+
     /// Check that the given slot contains a truthy value, and stop processing the match otherwise.
     CheckFilter(Slot),
 
@@ -187,6 +207,7 @@ pub enum EvaluatorInstruction {
 /// A single, non-nested step of evaluating a [SqlExpression], with operands read from slots.
 #[derive(Debug)]
 pub enum ScalarOperation {
+    Copy(Slot),
     Literal(LiteralExpression),
     Unary {
         operator: UnaryOperator,
@@ -205,12 +226,6 @@ pub enum ScalarOperation {
     ScalarIn {
         target: Slot,
         r#in: Vec<Slot>,
-    },
-    CaseWhen {
-        operand: Option<Slot>,
-        /// Slots of `WHEN` and `THEN` values.
-        whens: Vec<(Slot, Slot)>,
-        r#else: Option<Slot>,
     },
     Cast {
         operand: Slot,
@@ -264,7 +279,7 @@ impl<E: ReplicationEmbedder> ProcessorGroup<E> {
                     .group
                     .interner
                     .get_or_intern(column.alias.as_str()),
-                slot: translator.lower(&column.expr).slot,
+                slot: translator.lower(&column.expr, None).slot,
             }
         }));
         let common = translator.finish(parameters);
@@ -289,7 +304,7 @@ impl<E: ReplicationEmbedder> ProcessorGroup<E> {
     ) {
         let mut translator = ProcessorTranslator::new(self, &source.processor);
         let parameters = translator.translate_common();
-        let outputs = translator.lower_all(&source.outputs, &mut 0);
+        let outputs = translator.lower_all(&source.outputs, None, &mut 0);
         let common = translator.finish(parameters);
         // Lookups and outputs share the parameter buffer.
         self.max_parameters = self
@@ -376,7 +391,7 @@ impl<'a, E: ReplicationEmbedder> ProcessorTranslator<'a, E> {
 
         for (index, function) in processor.table_valued_functions.iter().enumerate() {
             let mut depth = 0;
-            let inputs = self.lower_all(&function.inputs, &mut depth);
+            let inputs = self.lower_all(&function.inputs, None, &mut depth);
             debug_assert!(
                 depth <= index,
                 "table-valued function inputs can only depend on earlier functions"
@@ -392,11 +407,11 @@ impl<'a, E: ReplicationEmbedder> ProcessorTranslator<'a, E> {
         }
 
         for filter in &processor.filters {
-            let value = self.lower(filter);
+            let value = self.lower(filter, None);
             self.sections[value.depth].push(EvaluatorInstruction::CheckFilter(value.slot));
         }
 
-        self.lower_all(&processor.parameters, &mut 0)
+        self.lower_all(&processor.parameters, None, &mut 0)
     }
 
     /// Concatenates lowered instructions, so that every instruction runs after the table-valued
@@ -415,11 +430,18 @@ impl<'a, E: ReplicationEmbedder> ProcessorTranslator<'a, E> {
         }
     }
 
-    /// Lowers an expression, returning the slot storing its value.
+    /// Lowers an expression, returning the slot storing its value along with its depth.
     ///
     /// For references to external data, this is the slot storing that data and no instruction is
     /// emitted.
-    fn lower(&mut self, expr: &TableProcessorExpression) -> LoweredValue {
+    fn lower(
+        &mut self,
+        expr: &TableProcessorExpression,
+        // When set, emit instructions into this buffer instead of hoisting subexpressions. This is
+        // needed for CASE WHEN expressions, where whens and thens evaluate conditionally and thus
+        // can't be hoisted.
+        mut target_buffer: Option<&mut Vec<EvaluatorInstruction>>,
+    ) -> LoweredValue {
         let mut depth = 0;
 
         let op = match expr {
@@ -427,63 +449,180 @@ impl<'a, E: ReplicationEmbedder> ProcessorTranslator<'a, E> {
             SqlExpression::Literal(literal) => ScalarOperation::Literal(literal.clone()),
             SqlExpression::Unary(unary) => ScalarOperation::Unary {
                 operator: unary.operator,
-                operand: self.lower_operand(&unary.operand, &mut depth),
+                operand: self.lower_operand(
+                    &unary.operand,
+                    target_buffer.as_deref_mut(),
+                    &mut depth,
+                ),
             },
             SqlExpression::Binary(binary) => ScalarOperation::Binary {
-                left: self.lower_operand(&binary.left, &mut depth),
+                left: self.lower_operand(&binary.left, target_buffer.as_deref_mut(), &mut depth),
                 operator: binary.operator,
-                right: self.lower_operand(&binary.right, &mut depth),
+                right: self.lower_operand(&binary.right, target_buffer.as_deref_mut(), &mut depth),
             },
             SqlExpression::Between(between) => ScalarOperation::Between {
-                value: self.lower_operand(&between.value, &mut depth),
-                low: self.lower_operand(&between.low, &mut depth),
-                high: self.lower_operand(&between.high, &mut depth),
+                value: self.lower_operand(&between.value, target_buffer.as_deref_mut(), &mut depth),
+                low: self.lower_operand(&between.low, target_buffer.as_deref_mut(), &mut depth),
+                high: self.lower_operand(&between.high, target_buffer.as_deref_mut(), &mut depth),
             },
             SqlExpression::ScalarIn(scalar_in) => ScalarOperation::ScalarIn {
-                target: self.lower_operand(&scalar_in.target, &mut depth),
-                r#in: self.lower_all(&scalar_in.r#in, &mut depth),
+                target: self.lower_operand(
+                    &scalar_in.target,
+                    target_buffer.as_deref_mut(),
+                    &mut depth,
+                ),
+                r#in: self.lower_all(&scalar_in.r#in, target_buffer.as_deref_mut(), &mut depth),
             },
-            SqlExpression::CaseWhen(case_when) => ScalarOperation::CaseWhen {
-                operand: case_when
-                    .operand
-                    .as_ref()
-                    .map(|e| self.lower_operand(e, &mut depth)),
-                whens: case_when
-                    .whens
-                    .iter()
-                    .map(|when_then| {
-                        (
-                            self.lower_operand(&when_then.when, &mut depth),
-                            self.lower_operand(&when_then.then, &mut depth),
-                        )
-                    })
-                    .collect(),
-                r#else: case_when
-                    .r#else
-                    .as_ref()
-                    .map(|e| self.lower_operand(e, &mut depth)),
-            },
+            SqlExpression::CaseWhen(case_when) => {
+                return self.lower_case_when(case_when, target_buffer.as_deref_mut());
+            }
             SqlExpression::Cast(cast) => ScalarOperation::Cast {
-                operand: self.lower_operand(&cast.operand, &mut depth),
+                operand: self.lower_operand(
+                    &cast.operand,
+                    target_buffer.as_deref_mut(),
+                    &mut depth,
+                ),
                 cast_as: cast.cast_as,
             },
             SqlExpression::FunctionCall(call) => ScalarOperation::FunctionCall {
                 function: call.function,
-                inputs: self.lower_all(&call.parameters, &mut depth),
+                inputs: self.lower_all(&call.parameters, target_buffer.as_deref_mut(), &mut depth),
             },
         };
 
-        let output_slot = Slot::Internal(next_slot(&mut self.num_internal_slots));
-        self.sections[depth].push(EvaluatorInstruction::Evaluate { op, output_slot });
+        let output_slot = self.next_internal_slot();
+        let instruction = EvaluatorInstruction::Evaluate { op, output_slot };
+        target_buffer
+            .unwrap_or_else(|| &mut self.sections[depth])
+            .push(instruction);
+
         LoweredValue {
             slot: output_slot,
             depth,
         }
     }
 
+    /// Lowers a `CASE WHEN` expression into a chain of conditional jumps.
+    ///
+    /// See [EvaluatorInstruction::JumpForward] for a description of the code this generates.
+    fn lower_case_when(
+        &mut self,
+        case_when: &CaseWhenExpression<TableProcessorData>,
+        mut target_buffer: Option<&mut Vec<EvaluatorInstruction>>,
+    ) -> LoweredValue {
+        let mut depth = 0;
+        let operand = case_when
+            .operand
+            .as_ref()
+            .map(|operand| self.lower_operand(operand, target_buffer.as_deref_mut(), &mut depth));
+        let output_slot = self.next_internal_slot();
+
+        let mut instructions = vec![];
+        // Indices of jumps at the end of each THEN block, patched to jump past the entire
+        // expression.
+        let mut jump_to_end = vec![];
+
+        for (i, WhenThen { when, then }) in case_when.whens.iter().enumerate() {
+            let when_target = if i == 0 {
+                target_buffer.as_deref_mut()
+            } else {
+                Some(&mut instructions)
+            };
+            let when = self.lower_operand(when, when_target, &mut depth);
+
+            let condition = match operand {
+                None => when,
+                Some(operand) => {
+                    // CASE with operand: Emit a `$operand = $when` check.
+                    let comparison = self.next_internal_slot();
+                    instructions.push(EvaluatorInstruction::Evaluate {
+                        op: ScalarOperation::Binary {
+                            left: operand,
+                            operator: BinaryOperator::Equals,
+                            right: when,
+                        },
+                        output_slot: comparison,
+                    });
+                    comparison
+                }
+            };
+
+            let jump_if_falsy = Self::emit_jump(&mut instructions, Some(condition));
+            self.assign_branch(output_slot, then, &mut instructions, &mut depth);
+            jump_to_end.push(Self::emit_jump(&mut instructions, None));
+            Self::patch_jump(&mut instructions, jump_if_falsy);
+        }
+
+        if let Some(otherwise) = &case_when.r#else {
+            self.assign_branch(output_slot, otherwise, &mut instructions, &mut depth);
+        } else {
+            // If no condition matched and there's no else, evaluate to NULL.
+            instructions.push(EvaluatorInstruction::Evaluate {
+                op: ScalarOperation::Literal(LiteralExpression::Null),
+                output_slot,
+            });
+        }
+
+        for jump in jump_to_end {
+            Self::patch_jump(&mut instructions, jump);
+        }
+
+        // Jumps are relative, so the block can be moved as a whole.
+        target_buffer
+            .unwrap_or_else(|| &mut self.sections[depth])
+            .extend(instructions);
+
+        LoweredValue {
+            slot: output_slot,
+            depth,
+        }
+    }
+
+    /// Lowers a `THEN` or `ELSE` branch into `instructions`, copying its value into `output_slot`.
+    fn assign_branch(
+        &mut self,
+        output_slot: Slot,
+        expr: &TableProcessorExpression,
+        instructions: &mut Vec<EvaluatorInstruction>,
+        depth: &mut usize,
+    ) {
+        let slot = self.lower_operand(expr, Some(instructions), depth);
+        instructions.push(EvaluatorInstruction::Evaluate {
+            op: ScalarOperation::Copy(slot),
+            output_slot,
+        });
+    }
+
+    /// Emits a forward jump whose target is set later by [Self::patch_jump].
+    fn emit_jump(instructions: &mut Vec<EvaluatorInstruction>, when_falsy: Option<Slot>) -> usize {
+        instructions.push(EvaluatorInstruction::JumpForward {
+            skip: 0,
+            when_falsy,
+        });
+        instructions.len() - 1
+    }
+
+    /// Makes the jump at `index` land on the next instruction to be pushed.
+    fn patch_jump(instructions: &mut [EvaluatorInstruction], index: usize) {
+        let target = instructions.len();
+        let EvaluatorInstruction::JumpForward { skip, .. } = &mut instructions[index] else {
+            unreachable!()
+        };
+        *skip = target - index - 1;
+    }
+
+    fn next_internal_slot(&mut self) -> Slot {
+        Slot::Internal(next_slot(&mut self.num_internal_slots))
+    }
+
     /// Lowers an operand of an expression, raising `depth` to the depth of the operand.
-    fn lower_operand(&mut self, expr: &TableProcessorExpression, depth: &mut usize) -> Slot {
-        let value = self.lower(expr);
+    fn lower_operand(
+        &mut self,
+        expr: &TableProcessorExpression,
+        conditional: Option<&mut Vec<EvaluatorInstruction>>,
+        depth: &mut usize,
+    ) -> Slot {
+        let value = self.lower(expr, conditional);
         *depth = (*depth).max(value.depth);
         value.slot
     }
@@ -492,11 +631,12 @@ impl<'a, E: ReplicationEmbedder> ProcessorTranslator<'a, E> {
     fn lower_all(
         &mut self,
         expressions: &[TableProcessorExpression],
+        mut conditional: Option<&mut Vec<EvaluatorInstruction>>,
         depth: &mut usize,
     ) -> Vec<Slot> {
         expressions
             .iter()
-            .map(|expr| self.lower_operand(expr, depth))
+            .map(|expr| self.lower_operand(expr, conditional.as_deref_mut(), depth))
             .collect()
     }
 
@@ -559,11 +699,15 @@ mod test {
     use std::sync::Arc;
 
     use super::{
-        EvaluatorInstruction, ProcessedGroupMember, ProcessedTableValuedFunction, ProcessorGroup,
+        EvaluatorInstruction::{self, Evaluate, JumpForward},
+        ProcessedGroupMember, ProcessedTableValuedFunction, ProcessorGroup, ScalarOperation, Slot,
     };
     use crate::sync_plan::{
         ReplicationEmbedder,
-        expression::{SqlExpression, TableValuedFunction},
+        expression::{
+            BinaryOperator, CaseWhenExpression, LiteralExpression, SqlExpression,
+            TableValuedFunction, WhenThen,
+        },
         plan::{
             StreamParameterIndexLookupCreator, TableProcessor, TableProcessorData,
             TableProcessorExpression, TableProcessorTableValuedFunction,
@@ -653,5 +797,152 @@ mod test {
         // One lookup parameter and one output.
         assert_eq!(group.max_parameters, 2);
         assert_eq!(group.max_table_valued_functions, 1);
+    }
+
+    #[test]
+    fn case_when_then() {
+        // CASE WHEN 1 THEN 2 ELSE 3 END
+        let source = StreamParameterIndexLookupCreator {
+            processor: TableProcessor {
+                filters: vec![],
+                parameters: vec![],
+                table_valued_functions: vec![],
+                ..processor()
+            },
+            outputs: vec![SqlExpression::CaseWhen(CaseWhenExpression {
+                operand: None,
+                whens: vec![WhenThen {
+                    when: SqlExpression::Literal(LiteralExpression::Integer(1)),
+                    then: SqlExpression::Literal(LiteralExpression::Integer(2)),
+                }],
+                r#else: Some(Box::new(SqlExpression::Literal(
+                    LiteralExpression::Integer(3),
+                ))),
+            })],
+        };
+
+        let mut group = ProcessorGroup::<TestEmbedder>::default();
+        group.include_parameter((), &source);
+
+        let ProcessedGroupMember::Parameter(p) = &group.processors[0] else {
+            panic!("Expected parameter");
+        };
+        let instructions = &p.common.instructions;
+
+        assert!(
+            matches!(
+                instructions.as_slice(),
+                [
+                    // WHEN 1
+                    Evaluate {
+                        op: ScalarOperation::Literal(LiteralExpression::Integer(1)),
+                        output_slot: Slot::Internal(1),
+                    },
+                    JumpForward {
+                        skip: 3,
+                        when_falsy: Some(Slot::Internal(1)),
+                    },
+                    // THEN 2
+                    Evaluate {
+                        op: ScalarOperation::Literal(LiteralExpression::Integer(2)),
+                        output_slot: Slot::Internal(2),
+                    },
+                    Evaluate {
+                        op: ScalarOperation::Copy(Slot::Internal(2)),
+                        output_slot: Slot::Internal(0),
+                    },
+                    JumpForward {
+                        skip: 2,
+                        when_falsy: None,
+                    },
+                    // ELSE 3
+                    Evaluate {
+                        op: ScalarOperation::Literal(LiteralExpression::Integer(3)),
+                        output_slot: Slot::Internal(3),
+                    },
+                    Evaluate {
+                        op: ScalarOperation::Copy(Slot::Internal(3)),
+                        output_slot: Slot::Internal(0),
+                    },
+                ]
+            ),
+            "unexpected instructions: {instructions:#?}"
+        );
+        assert_eq!(p.outputs, [Slot::Internal(0)]);
+    }
+
+    #[test]
+    fn case_when_with_operand() {
+        let string =
+            |s: &str| SqlExpression::Literal(LiteralExpression::String(Arc::new(s.into())));
+
+        // CASE a WHEN b THEN 'foo' ELSE 'bar' END
+        let source = StreamParameterIndexLookupCreator {
+            processor: processor(),
+            outputs: vec![SqlExpression::CaseWhen(CaseWhenExpression {
+                operand: Some(Box::new(column("a"))),
+                whens: vec![WhenThen {
+                    when: column("b"),
+                    then: string("foo"),
+                }],
+                r#else: Some(Box::new(string("bar"))),
+            })],
+        };
+
+        let mut group = ProcessorGroup::<TestEmbedder>::default();
+        group.include_parameter((), &source);
+
+        let input = |name: &str| group.input_columns[&group.interner.get(name).unwrap()];
+        let (a, b) = (input("a"), input("b"));
+        let ProcessedGroupMember::Parameter(p) = &group.processors[0] else {
+            panic!("Expected parameter");
+        };
+        let instructions = &p.common.instructions;
+
+        let [
+            // WHEN a == b
+            Evaluate {
+                op:
+                    ScalarOperation::Binary {
+                        left,
+                        operator: BinaryOperator::Equals,
+                        right,
+                    },
+                output_slot: Slot::Internal(1),
+            },
+            // THEN 'foo'
+            JumpForward {
+                skip: 3,
+                when_falsy: Some(Slot::Internal(1)),
+            },
+            Evaluate {
+                op: ScalarOperation::Literal(LiteralExpression::String(foo)),
+                output_slot: Slot::Internal(2),
+            },
+            Evaluate {
+                op: ScalarOperation::Copy(Slot::Internal(2)),
+                output_slot: Slot::Internal(0),
+            },
+            JumpForward {
+                skip: 2,
+                when_falsy: None,
+            },
+            // ELSE 'bar'
+            Evaluate {
+                op: ScalarOperation::Literal(LiteralExpression::String(bar)),
+                output_slot: Slot::Internal(3),
+            },
+            Evaluate {
+                op: ScalarOperation::Copy(Slot::Internal(3)),
+                output_slot: Slot::Internal(0),
+            },
+        ] = instructions.as_slice()
+        else {
+            panic!("unexpected instructions: {instructions:#?}");
+        };
+
+        assert_eq!((*left, *right), (a, b));
+        assert_eq!((foo.as_str(), bar.as_str()), ("foo", "bar"));
+        assert_eq!(p.outputs, [Slot::Internal(0)]);
     }
 }

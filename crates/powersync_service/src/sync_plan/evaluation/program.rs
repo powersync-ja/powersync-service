@@ -78,11 +78,21 @@ impl<'a> Program<'a> {
             match instruction {
                 EvaluatorInstruction::Evaluate { op, output_slot } => {
                     let scalar = match op {
+                        ScalarOperation::Copy(source) => self.frame[*source],
                         ScalarOperation::Literal(literal) => literal.evaluate(),
                         _ => todo!("Evaluate scalar operator"),
                     };
 
                     self.frame[*output_slot] = scalar;
+                }
+                EvaluatorInstruction::JumpForward { skip, when_falsy } => {
+                    let active = match when_falsy {
+                        None => true,
+                        Some(slot) => !self.frame[*slot].is_truthy(),
+                    };
+                    if active {
+                        self.pc += skip;
+                    }
                 }
                 EvaluatorInstruction::CheckFilter(slot) => {
                     if !self.frame[*slot].is_truthy() && !self.backtrack() {
