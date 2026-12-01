@@ -1,7 +1,7 @@
 ARG ALPINE_VERSION=3.24
 
 # Keep this in sync with rust-toolchain.toml.
-FROM rust:1.100.0-alpine${ALPINE_VERSION} AS rust-builder
+FROM rust:1.100.1-alpine${ALPINE_VERSION} AS rust-builder
 ARG TARGETPLATFORM
 WORKDIR /app
 
