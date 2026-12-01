@@ -853,6 +853,7 @@ describe('SourceRowConverter.rawToSqliteRow full output parity', () => {
     }) as Buffer;
 
     expectRowParity(source);
+    expect(captureOutput(directConverter, source)).toEqual(captureOutput(legacyConverter, source));
   });
 
   test('default full output matches expected replicaId and row', () => {

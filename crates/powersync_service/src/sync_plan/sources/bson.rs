@@ -111,9 +111,7 @@ impl<'a> SqliteValueFromBson<'a> {
                 }
             }
             RawBsonRef::ObjectId(oid) => SqliteValue::Text(self.display(Hex(&oid.bytes()))),
-            RawBsonRef::Timestamp(ts) => {
-                SqliteValue::Integer(((ts.time as i64) << 32) | ts.increment as i64)
-            }
+            RawBsonRef::Timestamp(ts) => timestamp(ts),
             RawBsonRef::DateTime(date) => {
                 let date = FormatDate::from_bson(date, self.date_mode)?;
                 SqliteValue::Text(self.display(date))
@@ -170,6 +168,19 @@ impl<'a> SqliteValueFromBson<'a> {
             // Safety: serde_json writes valid utf-8
             str::from_utf8_unchecked(bytes)
         })
+    }
+}
+
+fn timestamp(ts: bson::Timestamp) -> SqliteValue<'static> {
+    // Technically, the time and increment fields are independent and shouldn't be merged into a
+    // single number. We roughly match `timestampToBigInt` here: Use an integer if we're in i64
+    // range, a double otherwise. Bitcasting to i64 can result in negative timestamps, this
+    // preserves the JS value in more cases.
+    let value = ((ts.time as u64) << 32) | ts.increment as u64;
+    if let Ok(int) = i64::try_from(value) {
+        SqliteValue::Integer(int)
+    } else {
+        SqliteValue::Float(value as f64)
     }
 }
 
@@ -267,9 +278,7 @@ impl Serialize for SerializeNestedValue<'_, '_, '_> {
             }
             RawBsonRef::Int32(i) => serializer.serialize_i32(i),
             RawBsonRef::Int64(i) => serializer.serialize_i64(i),
-            RawBsonRef::Timestamp(ts) => {
-                serializer.serialize_u64(((ts.time as u64) << 32) | ts.increment as u64)
-            }
+            RawBsonRef::Timestamp(ts) => timestamp(ts).serialize(serializer),
             RawBsonRef::ObjectId(oid) => serializer.collect_str(&Hex(&oid.bytes())),
             RawBsonRef::DateTime(date) => {
                 let date = FormatDate::from_bson(date, options.date_mode)
@@ -330,7 +339,7 @@ impl Serialize for SerializeNestedValue<'_, '_, '_> {
                     scope: Some(Self {
                         value: RawBsonRef::Document(scope),
                         context: self.context,
-                        depth: self.depth,
+                        depth: self.depth + 1,
                     }),
                 }
                 .serialize(serializer)
