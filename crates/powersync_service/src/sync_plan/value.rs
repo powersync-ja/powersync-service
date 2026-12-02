@@ -56,6 +56,12 @@ impl<'a> SqliteValue<'a> {
     }
 }
 
+impl From<bool> for SqliteValue<'_> {
+    fn from(value: bool) -> Self {
+        Self::Integer(if value { 1 } else { 0 })
+    }
+}
+
 impl Default for SqliteValue<'_> {
     fn default() -> Self {
         Self::Null { is_undefined: true }

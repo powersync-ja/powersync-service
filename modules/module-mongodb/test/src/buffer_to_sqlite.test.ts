@@ -1,7 +1,9 @@
+import { resolveRustAddonPath } from '@powersync/service-rust-types/testing';
 import {
   CompatibilityContext,
   CompatibilityEdition,
   CompatibilityOption,
+  SqliteRow,
   TimeValuePrecision
 } from '@powersync/service-sync-rules';
 import {
@@ -28,6 +30,7 @@ import {
   LegacySourceRowConverter,
   SourceRowConverter
 } from '@module/replication/SourceRowConverter.js';
+import { loadRustAddon, RustAddon } from '@powersync/service-rust-types';
 
 type Placement = 'top' | 'array' | 'nested';
 type ExpectedPlacements = Record<Placement, unknown>;
@@ -55,6 +58,12 @@ const objectId = new ObjectId('66e834cc91d805df11fa0ecb');
 const uuidBytes = Buffer.from('00112233445566778899aabbccddeeff', 'hex');
 const depth21Expected =
   '{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":{"nested":1}}}}}}}}}}}}}}}}}}}}}';
+
+const rustModuleTest = test.extend('rust', { scope: 'worker' }, async ({}, { onCleanup }) => {
+  const [path, cleanup] = await resolveRustAddonPath();
+  onCleanup(cleanup);
+  return loadRustAddon(path);
+});
 
 describe('JsonBufferWriter', () => {
   test('writeQuotedUtf8Slice escapes large control-heavy payloads without corruption', () => {
@@ -479,35 +488,27 @@ describe('SourceRowConverter.rawToSqliteRow expected output', () => {
           value: parityCase.expected[placement]
         });
       });
+
+      rustModuleTest(`rust output for ${parityCase.name} as ${placementLabel(placement)}`, ({ rust }) => {
+        expectNormalizedRow(rustConverter(rust, context), parityCase.buildBuffer(placement), {
+          _id: parityCase.expectedId?.(placement) ?? `${parityCase.name}:${placement}`,
+          value: parityCase.expected[placement]
+        });
+      });
     }
   }
 
-  test('default output for 21 nested object levels', () => {
-    expectNormalizedRow(
-      legacyConverter,
-      BSON.serialize({
-        _id: 'depth-21',
-        value: deepNestedObject(21)
-      }) as Buffer,
-      {
-        _id: 'depth-21',
-        value: depth21Expected
-      }
-    );
-  });
-
-  test('custom output for 21 nested object levels', () => {
-    expectNormalizedRow(
-      directConverter,
-      BSON.serialize({
-        _id: 'depth-21',
-        value: deepNestedObject(21)
-      }) as Buffer,
-      {
-        _id: 'depth-21',
-        value: depth21Expected
-      }
-    );
+  rustModuleTest('output for 21 nested object levels', ({ rust }) => {
+    const serialized = BSON.serialize({
+      _id: 'depth-21',
+      value: deepNestedObject(21)
+    }) as Buffer;
+    const expected = {
+      _id: 'depth-21',
+      value: depth21Expected
+    };
+    expectNormalizedRow(legacyConverter, serialized, expected);
+    expectNormalizedDirectRow(rust, serialized, expected);
   });
 });
 
@@ -668,7 +669,7 @@ describe('SourceRowConverter.rawToSqliteRow regex option preservation', () => {
 
   for (const regexCase of regexDivergenceCases) {
     for (const placement of PLACEMENTS) {
-      test(`${regexCase.name} ${regexCase.testDescription} as ${placementLabel(placement)}`, () => {
+      rustModuleTest(`${regexCase.name} ${regexCase.testDescription} as ${placementLabel(placement)}`, ({ rust }) => {
         const source = regexCase.buildBuffer(placement);
 
         // Parity is intentionally not expected here. The default path converts BSON regexes
@@ -678,7 +679,7 @@ describe('SourceRowConverter.rawToSqliteRow regex option preservation', () => {
           _id: `${regexCase.name}:${placement}`,
           value: regexCase.defaultExpected[placement]
         });
-        expectNormalizedRow(directConverter, source, {
+        expectNormalizedDirectRow(rust, source, {
           _id: `${regexCase.name}:${placement}`,
           value: regexCase.customExpected[placement]
         });
@@ -686,25 +687,25 @@ describe('SourceRowConverter.rawToSqliteRow regex option preservation', () => {
     }
   }
 
-  test('unsupported BSON regex flag is preserved only on the custom raw converter', () => {
+  rustModuleTest('unsupported BSON regex flag is preserved only on the custom raw converter', ({ rust }) => {
     const source = rawCaseDocument('regex:invalid:z', 'top', 0x0b, Buffer.concat([cstring('a'), cstring('z')]));
 
     expectNormalizedRow(legacyConverter, source, {
       _id: 'regex:invalid:z',
       value: '{"pattern":"a","options":""}'
     });
-    expectNormalizedRow(directConverter, source, {
+    expectNormalizedDirectRow(rust, source, {
       _id: 'regex:invalid:z',
       value: '{"pattern":"a","options":"z"}'
     });
   });
 
-  test('duplicate BSON regex flags are preserved only on the custom raw converter', () => {
+  rustModuleTest('duplicate BSON regex flags are preserved only on the custom raw converter', ({ rust }) => {
     const source = rawCaseDocument('regex:invalid:ii', 'top', 0x0b, Buffer.concat([cstring('a'), cstring('ii')]));
 
     expectRowFailure(legacyConverter, source, "Invalid flags supplied to RegExp constructor 'ii'");
     // The raw converter preserves the BSON option string even when it is not valid JS RegExp flags.
-    expectNormalizedRow(directConverter, source, {
+    expectNormalizedDirectRow(rust, source, {
       _id: 'regex:invalid:ii',
       value: '{"pattern":"a","options":"ii"}'
     });
@@ -714,6 +715,7 @@ describe('SourceRowConverter.rawToSqliteRow regex option preservation', () => {
 describe('SourceRowConverter.rawToSqliteRow invalid UTF-8', () => {
   // The upstream bson parser validates UTF-8 strings by default.
   // Our custom parser accepts invalid UTF-8 strings, using the replacement character in JSON.
+  // TODO: Also support invalid UTF-8 in our Rust parser (blocked by https://jira.mongodb.org/browse/RUST-2541).
 
   test('invalid UTF-8 in top-level string is accepted only on the custom raw converter', () => {
     const source = bsonDocument([
@@ -747,7 +749,7 @@ describe('SourceRowConverter.rawToSqliteRow invalid UTF-8', () => {
 });
 
 describe('SourceRowConverter.rawToSqliteRow malformed BSON lengths', () => {
-  test('overlong top-level string length fails instead of hanging', () => {
+  rustModuleTest('overlong top-level string length fails instead of hanging', ({ rust }) => {
     const source = bsonDocument([
       bsonElement(0x02, '_id', bsonString('malformed-length:top-string')),
       // Declares far more string bytes than exist in the document.
@@ -756,11 +758,29 @@ describe('SourceRowConverter.rawToSqliteRow malformed BSON lengths', () => {
 
     expect(captureRow(legacyConverter, source).ok).toBe(false);
     expectRowFailure(directConverter, source, 'Invalid BSON string length');
+    expectRowFailure(
+      rustConverter(rust, CONTEXT),
+      source,
+      'BSON error at key "value". Kind: Malformed BSON bytes. Message: expected buffer to contain at least 1004 bytes, but it only has 7.'
+    );
   });
 });
 
+const parityTest = rustModuleTest.extend('expectRowParity', ({ rust }) => {
+  const convertRust = rustConverter(rust, CONTEXT);
+
+  return function expectRowParity(source: Buffer) {
+    const direct = captureRow(directConverter, source);
+    const legacy = captureRow(legacyConverter, source);
+    const rust = captureRow(convertRust, source);
+
+    expect(direct).toEqual(legacy);
+    expect(rust).toEqual(legacy);
+  };
+});
+
 describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
-  test('matches across randomized supported documents', () => {
+  parityTest('matches across randomized supported documents', ({ expectRowParity }) => {
     const rng = makeRng(0x5eedc0de);
 
     for (let i = 0; i < 150; i++) {
@@ -777,7 +797,7 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
     }
   });
 
-  test('matches on a large nested string that grows the JSON writer buffer', () => {
+  parityTest('matches on a large nested string that grows the JSON writer buffer', ({ expectRowParity }) => {
     const source = BSON.serialize({
       _id: 'large-string',
       value: {
@@ -788,7 +808,7 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
     expectRowParity(source);
   });
 
-  test('matches on escape-heavy keys and values', () => {
+  parityTest('matches on escape-heavy keys and values', ({ expectRowParity }) => {
     const source = BSON.serialize({
       _id: 'escapes',
       'quote"slash\\newline\n': {
@@ -802,7 +822,7 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
     expectRowParity(source);
   });
 
-  test('matches on large escape-heavy nested values serialized from BSON', () => {
+  parityTest('matches on large escape-heavy nested values serialized from BSON', ({ expectRowParity }) => {
     // For this test to work, this must be larger than the default buffer size
     const escapeHeavy = '\u0001'.repeat(1024 * 400);
     const source = BSON.serialize({
@@ -815,7 +835,7 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
     expectRowParity(source);
   });
 
-  test('matches 21 nested object levels', () => {
+  parityTest('matches 21 nested object levels', ({ expectRowParity }) => {
     expectRowParity(
       BSON.serialize({
         _id: 'depth-21',
@@ -826,12 +846,13 @@ describe('SourceRowConverter.rawToSqliteRow fuzz', () => {
 });
 
 describe('SourceRowConverter.rawToSqliteRow full output parity', () => {
-  test('matches replicaId when row parity succeeds', () => {
+  parityTest('matches replicaId when row parity succeeds', ({ expectRowParity }) => {
     const source = BSON.serialize({
       _id: 'replica-id',
       value: new Int32(7)
     }) as Buffer;
 
+    expectRowParity(source);
     expect(captureOutput(directConverter, source)).toEqual(captureOutput(legacyConverter, source));
   });
 
@@ -873,7 +894,7 @@ describe('SourceRowConverter.rawToSqliteRow full output parity', () => {
 });
 
 describe('SourceRowConverter.rawToSqliteRow DBRef handling', () => {
-  test('documents why DBRef differs from deprecated DBPointer handling', () => {
+  rustModuleTest('documents why DBRef differs from deprecated DBPointer handling', ({ rust }) => {
     // These are _not_ serialized as a DBPointer value. It is a normal document,
     // with $ref, $id, $db keys.
     const source = BSON.serialize({
@@ -887,9 +908,9 @@ describe('SourceRowConverter.rawToSqliteRow DBRef handling', () => {
       value: '{"collection":"mycollection","oid":"66e834cc91d805df11fa0ecb","db":"mydb","fields":{"foo":"bar"}}'
     });
 
-    // DirectSourceRowConverter serializes the raw BSON document shape for DBRef.
+    // DirectSourceRowConverter and the Rust converter serialize the raw BSON document shape for DBRef.
     // We intentionally do not attempt to convert this type.
-    expectNormalizedRow(directConverter, source, {
+    expectNormalizedDirectRow(rust, source, {
       _id: 'dbref',
       value: '{"$ref":"mycollection","$id":"66e834cc91d805df11fa0ecb","$db":"mydb","foo":"bar"}'
     });
@@ -1029,14 +1050,25 @@ function captureOutput(converter: SourceRowConverter, source: Buffer): OutputCap
   }
 }
 
-function expectRowParity(source: Buffer) {
-  expect(captureRow(directConverter, source)).toEqual(captureRow(legacyConverter, source));
-}
-
 function expectNormalizedRow(converter: SourceRowConverter, source: Buffer, expected: Record<string, unknown>) {
   expect(captureRow(converter, source)).toEqual({
     ok: true,
     row: normalize(expected)
+  });
+}
+
+function expectNormalizedDirectRow(addon: typeof RustAddon, source: Buffer, expected: Record<string, unknown>) {
+  const direct = directConverter;
+  const rust = rustConverter(addon, CONTEXT);
+  const normalized = normalize(expected);
+
+  expect(captureRow(direct, source)).toEqual({
+    ok: true,
+    row: normalized
+  });
+  expect(captureRow(rust, source)).toEqual({
+    ok: true,
+    row: normalized
   });
 }
 
@@ -1152,4 +1184,18 @@ function deepNestedObject(depth: number): unknown {
     value = { nested: value };
   }
   return value;
+}
+
+function rustConverter(rust: typeof RustAddon, options: CompatibilityContext): SourceRowConverter {
+  const rustOptions = options.toRust(rust);
+
+  return {
+    rawToSqliteRow: function (source: Buffer): { row: SqliteRow; replicaId: any } {
+      const decoded = rust.testDecodeBson(source, rustOptions) as SqliteRow;
+      return { row: decoded, replicaId: '' };
+    },
+    documentToSqliteRow: function (): SqliteRow {
+      throw new Error('Function not implemented.');
+    }
+  } satisfies SourceRowConverter;
 }
