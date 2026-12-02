@@ -13,7 +13,6 @@ use serde::{
     Serialize, Serializer,
     ser::{SerializeMap, SerializeSeq},
 };
-use serde_json::value::RawValue;
 use thiserror::Error;
 use time::UtcDateTime;
 
@@ -250,19 +249,11 @@ impl Serialize for SerializeNestedValue<'_, '_, '_> {
 
         match self.value {
             RawBsonRef::Double(d) => {
-                // Format doubles like JavaScript's Number.toString(), non-finite values are null.
-                if d.is_finite() {
-                    let mut buffer = ryu_js::Buffer::new();
-                    let formatted = buffer.format_finite(d);
-                    let raw = unsafe {
-                        // Safety: RawValue has the same representation as str, and ryu_js writes
-                        // valid JSON numbers.
-                        mem::transmute::<&str, &RawValue>(formatted)
-                    };
-                    raw.serialize(serializer)
-                } else {
-                    serializer.serialize_none()
-                }
+                // This doesn't emit the same format as JS for whole and large numbers. We accept
+                // that, if it's later extracted as a parameter then it would get normalized and
+                // formatting differences related to JSON are otherwise accepted between Rust and
+                // JS.
+                serializer.serialize_f64(d)
             }
             RawBsonRef::String(s) | RawBsonRef::Symbol(s) => serializer.serialize_str(s),
             RawBsonRef::Boolean(b) => {
@@ -278,7 +269,13 @@ impl Serialize for SerializeNestedValue<'_, '_, '_> {
             }
             RawBsonRef::Int32(i) => serializer.serialize_i32(i),
             RawBsonRef::Int64(i) => serializer.serialize_i64(i),
-            RawBsonRef::Timestamp(ts) => timestamp(ts).serialize(serializer),
+            RawBsonRef::Timestamp(ts) => {
+                // Unlike [timestamp], this deliberately serializes a u64 which wouldn't be valid as
+                // a SQLite value. If the value is extracted later, SqliteValueFromJson::visit_u64
+                // converts it to a float if needed. This matches the JS decoder for nested values.
+                let value = ((ts.time as u64) << 32) | ts.increment as u64;
+                serializer.serialize_u64(value)
+            }
             RawBsonRef::ObjectId(oid) => serializer.collect_str(&Hex(&oid.bytes())),
             RawBsonRef::DateTime(date) => {
                 let date = FormatDate::from_bson(date, options.date_mode)
@@ -339,7 +336,7 @@ impl Serialize for SerializeNestedValue<'_, '_, '_> {
                     scope: Some(Self {
                         value: RawBsonRef::Document(scope),
                         context: self.context,
-                        depth: self.depth + 1,
+                        depth: self.depth,
                     }),
                 }
                 .serialize(serializer)

@@ -20,12 +20,15 @@ export function loadRustAddon(addonPath: string): typeof RustAddon {
 export declare namespace RustAddon {
   function initializeRust(options: RustInitializationOptions): InitializedRustModule;
 
-  function testDecodeBson(
-    buffer: Uint8Array,
+  function compatibilityOptions(
     isoTimestamps: boolean,
-    fixedBools: boolean,
+    fixedJsonExtract: boolean,
+    customPostgresTypes: boolean,
+    fixedBooleansInJson: boolean,
     timeValuePrecision?: string
-  ): Record<string, unknown>;
+  ): RustCompatibilityOptions;
+
+  function testDecodeBson(buffer: Uint8Array, compatibility: RustCompatibilityOptions): Record<string, unknown>;
 
   interface RustInitializationOptions {
     /**
@@ -45,5 +48,10 @@ export declare namespace RustAddon {
     readonly '': {
       readonly '': unique symbol;
     };
+  }
+
+  class RustCompatibilityOptions {
+    private constructor();
+    #private;
   }
 }

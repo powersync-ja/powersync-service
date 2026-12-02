@@ -28,6 +28,30 @@ pub fn initialize(
     Ok(service)
 }
 
+#[napi(catch_unwind)]
+pub fn compatibility_options(
+    timestamps_iso8601: bool,
+    fixed_json_extract: bool,
+    custom_postgres_types: bool,
+    fixed_booleans_in_json: bool,
+    time_value_precision: Option<String>,
+) -> Result<External<CompatibilityContext>> {
+    Ok(External::new(CompatibilityContext {
+        max_time_value_precision: match time_value_precision.as_deref() {
+            None => None,
+            Some("seconds") => Some(TimeValuePrecision::Seconds),
+            Some("milliseconds") => Some(TimeValuePrecision::Milliseconds),
+            Some("microseconds") => Some(TimeValuePrecision::Microseconds),
+            Some("nanoseconds") => Some(TimeValuePrecision::Nanoseconds),
+            _ => return Err(Error::new(Status::InvalidArg, "Invalid time precision")),
+        },
+        timestamps_iso8601,
+        fixed_json_extract,
+        custom_postgres_types,
+        fixed_booleans_in_json,
+    }))
+}
+
 /// Decodes a BSON buffer into a JavaScript object.
 ///
 /// This is only used to test the Rust BSON decoder by comparing it to our existing JavaScript
@@ -36,9 +60,7 @@ pub fn initialize(
 pub fn test_decode_bson<'env>(
     env: &'env Env,
     buffer: &'env [u8],
-    iso_timestamps: bool,
-    fixed_bools: bool,
-    time_value_precision: Option<String>,
+    compatibility: &External<CompatibilityContext>,
 ) -> Result<Object<'env>> {
     fn bson_err(e: bson::error::Error) -> Error {
         Error::new(Status::InvalidArg, e)
@@ -48,22 +70,9 @@ pub fn test_decode_bson<'env>(
     }
 
     let bson = RawDocument::from_bytes(buffer).map_err(bson_err)?;
-    let context = CompatibilityContext {
-        timestamps_iso8601: iso_timestamps,
-        fixed_booleans_in_json: fixed_bools,
-        max_time_value_precision: match time_value_precision.as_deref() {
-            None => None,
-            Some("seconds") => Some(TimeValuePrecision::Seconds),
-            Some("milliseconds") => Some(TimeValuePrecision::Milliseconds),
-            Some("microseconds") => Some(TimeValuePrecision::Microseconds),
-            Some("nanoseconds") => Some(TimeValuePrecision::Nanoseconds),
-            _ => return Err(Error::new(Status::InvalidArg, "Invalid time precision")),
-        },
-        ..Default::default()
-    };
 
     let allocator = bumpalo::Bump::new();
-    let decoder = SqliteValueFromBson::new(&allocator, &context);
+    let decoder = SqliteValueFromBson::new(&allocator, compatibility);
 
     let mut obj = Object::new(env)?;
     for element in bson {

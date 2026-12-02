@@ -1187,13 +1187,11 @@ function deepNestedObject(depth: number): unknown {
 }
 
 function rustConverter(rust: typeof RustAddon, options: CompatibilityContext): SourceRowConverter {
-  const isoTimestamps = options.isEnabled(CompatibilityOption.timestampsIso8601);
-  const fixedBools = options.isEnabled(CompatibilityOption.fixedBooleanInJson);
-  const timeValuePrecision = options.maxTimeValuePrecision?.name;
+  const rustOptions = options.toRust(rust);
 
   return {
     rawToSqliteRow: function (source: Buffer): { row: SqliteRow; replicaId: any } {
-      const decoded = rust.testDecodeBson(source, isoTimestamps, fixedBools, timeValuePrecision) as SqliteRow;
+      const decoded = rust.testDecodeBson(source, rustOptions) as SqliteRow;
       return { row: decoded, replicaId: '' };
     },
     documentToSqliteRow: function (): SqliteRow {
