@@ -1,5 +1,5 @@
-import { cast, compare, CompatibilityContext, ExpressionType, generateSqlFunctions } from '../../index.js';
-import { evaluateOperator, SqlFunction } from '../../sql_functions.js';
+import { cast, compare, CompatibilityContext, ExpressionType } from '../../index.js';
+import { evaluateOperator, generateSqlFunctions, SqlFunction } from '../../sql_functions.js';
 import { SQLITE_FALSE, SQLITE_TRUE, sqliteBool, sqliteNot } from '../../sqliteBool.js';
 import { generateTableValuedFunctions } from '../../TableValuedFunctions.js';
 import { SqliteRow, SqliteValue } from '../../types.js';
@@ -29,23 +29,7 @@ import {
  */
 export function javaScriptExpressionEngine(compatibility: CompatibilityContext): ScalarExpressionEngine {
   const tableValued = generateTableValuedFunctions(compatibility);
-  const regularFunctions = generateSqlFunctions(compatibility);
-  const compiler = new ExpressionToJavaScriptFunction({
-    named: {
-      ...regularFunctions.named,
-      ps_json_contains: {
-        debugName: 'ps_json_contains',
-        call: function (...args: SqliteValue[]): SqliteValue {
-          return evaluateOperator('IN', args[0], args[1]);
-        },
-        getReturnType: function (args: ExpressionType[]): ExpressionType {
-          return ExpressionType.INTEGER;
-        }
-      }
-    },
-    jsonExtractJson: regularFunctions.operatorJsonExtractJson,
-    jsonExtractSql: regularFunctions.operatorJsonExtractSql
-  });
+  const compiler = new ExpressionToJavaScriptFunction(generateSyncPlanFunctions(compatibility));
 
   return {
     prepareEvaluator({ outputs = [], filters = [], tableValuedFunctions = [] }): ScalarExpressionEvaluator {
@@ -116,16 +100,34 @@ interface PendingStatementEvaluation {
 
 type ExpressionImplementation = (input: PendingStatementEvaluation) => SqliteValue;
 
-interface KnownFunctions {
-  named: Record<string, SqlFunction>;
-  jsonExtractJson: SqlFunction; // -> operator
-  jsonExtractSql: SqlFunction; // ->> operator
+/**
+ * The scalar functions Sync Streams can call, by the name the compiler emits for them. The JavaScript engine and
+ * schema inference both resolve functions from this list.
+ */
+export function generateSyncPlanFunctions(compatibility: CompatibilityContext): Record<string, SqlFunction> {
+  const regularFunctions = generateSqlFunctions(compatibility);
+  return {
+    ...regularFunctions.named,
+    '->': regularFunctions.operatorJsonExtractJson,
+    '->>': regularFunctions.operatorJsonExtractSql,
+    // The compiler emits `substr` for `SUBSTRING(x FROM a FOR b)`.
+    substr: regularFunctions.named.substring,
+    ps_json_contains: {
+      debugName: 'ps_json_contains',
+      call: function (...args: SqliteValue[]): SqliteValue {
+        return evaluateOperator('IN', args[0], args[1]);
+      },
+      getReturnType: function (args: ExpressionType[]): ExpressionType {
+        return ExpressionType.INTEGER;
+      }
+    }
+  };
 }
 
 class ExpressionToJavaScriptFunction
   implements ExpressionVisitor<number | TableValuedFunctionOutput, ExpressionImplementation, null>
 {
-  constructor(readonly functions: KnownFunctions) {}
+  constructor(readonly functions: Record<string, SqlFunction>) {}
 
   compile(expr: SqlExpression<number | TableValuedFunctionOutput>): ExpressionImplementation {
     return visitExpr(this, expr, null);
@@ -253,16 +255,9 @@ class ExpressionToJavaScriptFunction
   visitScalarFunctionCallExpression(
     expr: ScalarFunctionCallExpression<number | TableValuedFunctionOutput>
   ): ExpressionImplementation {
-    let fnImpl: SqlFunction;
-    if (expr.function === '->') {
-      fnImpl = this.functions.jsonExtractJson;
-    } else if (expr.function === '->>') {
-      fnImpl = this.functions.jsonExtractSql;
-    } else {
-      fnImpl = this.functions.named[expr.function];
-      if (!fnImpl) {
-        throw new Error(`Function not implemented: ${expr.function}`);
-      }
+    const fnImpl = this.functions[expr.function];
+    if (!fnImpl) {
+      throw new Error(`Function not implemented: ${expr.function}`);
     }
 
     const args = expr.parameters.map((p) => this.compile(p));

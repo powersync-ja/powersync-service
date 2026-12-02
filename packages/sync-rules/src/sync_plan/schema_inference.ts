@@ -1,7 +1,8 @@
 import { CompatibilityContext } from '../compatibility.js';
 import { ColumnDefinition, ColumnType, ExpressionType } from '../ExpressionType.js';
-import { generateSqlFunctions, getOperatorReturnType, SqlFunction } from '../sql_functions.js';
+import { getOperatorReturnType } from '../sql_functions.js';
 import { SourceSchema, SourceSchemaTable } from '../types.js';
+import { generateSyncPlanFunctions } from './engine/javascript.js';
 import {
   BinaryExpression,
   CaseWhenExpression,
@@ -214,29 +215,11 @@ class ExpressionTypeInference implements ExpressionVisitor<ColumnSqlParameterVal
   }
 
   visitScalarFunctionCallExpression(expr: ScalarFunctionCallExpression<ColumnSqlParameterValue>): ColumnType {
-    const resolved = ExpressionTypeInference.resolveFunction(expr.function.toLowerCase());
+    const resolved = ExpressionTypeInference.functions[expr.function.toLowerCase()];
     const args = expr.parameters.map((p) => visitExpr(this, p, null).type);
 
     // Inference is best-effort, so a function without a known return type shouldn't fail schema generation.
     return { type: resolved?.getReturnType(args) ?? ExpressionType.ANY };
-  }
-
-  /**
-   * The compiler emits `->` and `->>` for the JSON operators and `substr` for `SUBSTRING(x FROM a FOR b)`, none of
-   * which are in the named functions.
-   */
-  private static resolveFunction(name: string): SqlFunction | undefined {
-    const { named, operatorJsonExtractJson, operatorJsonExtractSql } = ExpressionTypeInference.functions;
-    switch (name) {
-      case '->':
-        return operatorJsonExtractJson;
-      case '->>':
-        return operatorJsonExtractSql;
-      case 'substr':
-        return named.substring;
-      default:
-        return named[name];
-    }
   }
 
   visitLiteralExpression(expr: LiteralExpression): ColumnType {
@@ -253,7 +236,7 @@ class ExpressionTypeInference implements ExpressionVisitor<ColumnSqlParameterVal
   }
 
   // We don't care about compatibility as these functions are only used to infer types.
-  private static readonly functions = generateSqlFunctions(CompatibilityContext.FULL_BACKWARDS_COMPATIBILITY);
+  private static readonly functions = generateSyncPlanFunctions(CompatibilityContext.FULL_BACKWARDS_COMPATIBILITY);
   static readonly BOOLEAN: ColumnType = { type: ExpressionType.INTEGER, originalType: 'bool' };
   static readonly ANY: ColumnType = { type: ExpressionType.ANY };
 }
