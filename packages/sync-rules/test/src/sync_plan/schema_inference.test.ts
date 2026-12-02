@@ -120,9 +120,14 @@ describe('schema inference', () => {
   });
 
   test('functions', () => {
-    const resolvedSchema = generateSchema(`SELECT id, hex(null) h FROM assets`).assets;
-    expect(typesOnly(resolvedSchema)).toStrictEqual({
-      h: 'text'
+    const resolvedSchema = generateSchema(
+      `SELECT id, hex(null) h, name -> 'a' j, name ->> 'a' v, SUBSTRING(name FROM 1 FOR 2) s FROM assets`
+    ).assets;
+    expect(resolvedSchema).toMatchObject({
+      h: { type: ExpressionType.TEXT },
+      j: { type: ExpressionType.ANY_JSON },
+      v: { type: ExpressionType.ANY_JSON },
+      s: { type: ExpressionType.TEXT }
     });
   });
 });
