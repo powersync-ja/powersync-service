@@ -6,9 +6,10 @@ use std::{
 use crate::sync_plan::{
     ReplicationEmbedder, StringInterner, Symbol,
     expression::{
-        BinaryOperator, CaseWhenExpression, CastType, LiteralExpression, ScalarFunction,
-        SqlExpression, TableValuedFunction, UnaryOperator, WhenThen,
+        BinaryOperator, CaseWhenExpression, CastType, LiteralExpression, SqlExpression,
+        TableValuedFunction, UnaryOperator, WhenThen,
     },
+    operators::functions::ScalarFunctionImpl,
     plan::{
         RowProjection, StreamDataSource, StreamParameterIndexLookupCreator, TableProcessor,
         TableProcessorData, TableProcessorExpression,
@@ -232,7 +233,7 @@ pub enum ScalarOperation {
         cast_as: CastType,
     },
     FunctionCall {
-        function: ScalarFunction,
+        function: ScalarFunctionImpl,
         inputs: Vec<Slot>,
     },
 }
@@ -485,7 +486,7 @@ impl<'a, E: ReplicationEmbedder> ProcessorTranslator<'a, E> {
                 cast_as: cast.cast_as,
             },
             SqlExpression::FunctionCall(call) => ScalarOperation::FunctionCall {
-                function: call.function,
+                function: call.function.implementation(),
                 inputs: self.lower_all(&call.parameters, target_buffer.as_deref_mut(), &mut depth),
             },
         };

@@ -1,7 +1,41 @@
 use std::ptr;
 
-use napi::{bindgen_prelude::*, sys};
+use bumpalo::Bump;
+use napi::{JsString, bindgen_prelude::*, sys};
 use powersync_service::sync_plan::SqliteValue;
+
+/// Converts a JavaScript `SqliteValue` into a [SqliteValue].
+///
+/// This is only used for testing, a real integration decodes directly from BSON in Rust.
+pub fn js_to_sqlite_value<'a>(
+    column: &str,
+    value: Unknown<'_>,
+    arena: &'a Bump,
+) -> napi::Result<SqliteValue<'a>> {
+    Ok(match value.get_type()? {
+        ValueType::Null => SqliteValue::Null {
+            is_undefined: false,
+        },
+        ValueType::String => {
+            // Safety: We've checked the type.
+            let string = unsafe { value.cast::<JsString>() }?.into_utf8()?;
+            SqliteValue::Text(arena.alloc_str(string.as_str()?))
+        }
+        ValueType::Number => SqliteValue::Float(unsafe { value.cast::<f64>() }?),
+        ValueType::BigInt => {
+            let (value, lossless) = unsafe { value.cast::<BigInt>() }?.get_i64();
+            if !lossless {
+                panic!("bigint in column {column} doesn't fit into a 64-bit integer");
+            }
+            SqliteValue::Integer(value)
+        }
+        ValueType::Object if value.is_typedarray()? => {
+            let bytes = unsafe { value.cast::<Uint8ArraySlice>() }?;
+            SqliteValue::Blob(arena.alloc_slice_copy(&bytes))
+        }
+        other => panic!("Unsupported value of type {other} in column {column}"),
+    })
+}
 
 /// Serializes a [SqliteValue] as a JavaScript value.
 #[repr(transparent)]

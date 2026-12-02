@@ -3,6 +3,7 @@ use serde::{Serialize, ser::SerializeMap};
 use crate::sync_plan::{
     SqliteValue, StringInterner,
     evaluation::{Frame, frame::StarColumn, resolve},
+    operators::cast::id_from_data,
     processor_group::PreparedProjection,
 };
 
@@ -18,10 +19,7 @@ pub struct ProjectedRow<'r, 'a> {
 
 impl<'a> ProjectedRow<'_, 'a> {
     /// Serializes this row, also returns the value for the `id` column.
-    fn serialize_and_extract_id<S>(
-        &self,
-        serializer: S,
-    ) -> Result<(S::Ok, SqliteValue<'a>), S::Error>
+    fn serialize_and_extract_id<S>(&self, serializer: S) -> Result<(S::Ok, &'a str), S::Error>
     where
         S: serde::Serializer,
     {
@@ -86,7 +84,7 @@ impl<'a> ProjectedRow<'_, 'a> {
             serialize_value(key, &frame[after.slot])?;
         }
 
-        Ok((map.end()?, id))
+        Ok((map.end()?, id_from_data(id, frame.arena)))
     }
 }
 

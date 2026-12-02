@@ -47,6 +47,19 @@ impl<'a> DeserializeSyncPlan<'a> {
         let raw = SerializedParameterIndexLookupCreator::deserialize(deserializer)?;
         raw.resolve(self).map_err(D::Error::custom)
     }
+
+    /// Deserializes a single expression not using any table-valued functions.
+    pub fn scalar_expression<D: Deserializer<'a>>(
+        self,
+        deserializer: D,
+    ) -> Result<TableProcessorExpression, D::Error> {
+        let raw = SerializedExpression::deserialize(deserializer)?;
+        let no_functions = ResolvedTableValuedFunctions(&[]);
+
+        no_functions
+            .resolve_expression(raw)
+            .map_err(D::Error::custom)
+    }
 }
 
 type SerializedExpression<'a> = SqlExpression<SerializedTableProcessorData<'a>>;

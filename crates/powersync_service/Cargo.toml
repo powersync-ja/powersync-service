@@ -13,13 +13,20 @@ homepage.workspace = true
 log = { workspace = true }
 
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde_json = { workspace = true }
 bumpalo = { workspace = true }
 string-interner = { version = "0.20", default-features = false, features = ["std", "inline-more", "backends"] }
 thiserror = "2"
 bson = { workspace = true }
 ryu-js = "1.0.4"
 time = { version = "0.3", features = ["large-dates"] }
+base64 = "0.22"
+uuid = "1"
+memchr = "2"
+geo-traits = "0.3"
+geojson = "1"
+wkb = "0.9"
+wkt = "0.15"
 
 [dev-dependencies]
 bson = { version = "3.1.0", features = ["serde"] }

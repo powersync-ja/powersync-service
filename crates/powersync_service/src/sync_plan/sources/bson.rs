@@ -8,7 +8,7 @@ use bson::{
     RawBinaryRef, RawBsonRef, RawDbPointerRef, RawJavaScriptCodeWithScopeRef, RawRegexRef,
     error::Error, spec::BinarySubtype,
 };
-use bumpalo::{Bump, collections::Vec};
+use bumpalo::Bump;
 use serde::{
     Serialize, Serializer,
     ser::{SerializeMap, SerializeSeq},
@@ -130,9 +130,7 @@ impl<'a> SqliteValueFromBson<'a> {
             | RawBsonRef::RegularExpression(_)
             | RawBsonRef::JavaScriptCode(_)
             | RawBsonRef::DbPointer(_)
-            | RawBsonRef::JavaScriptCodeWithScope(_) => {
-                SqliteValue::Text(self.nested_json(value, 0)?)
-            }
+            | RawBsonRef::JavaScriptCodeWithScope(_) => self.nested_json(value, 0)?,
         })
     }
 
@@ -141,31 +139,30 @@ impl<'a> SqliteValueFromBson<'a> {
         bumpalo::format!(in self.arena, "{}", value).into_bump_str()
     }
 
-    fn nested_json(&self, value: RawBsonRef<'a>, depth: usize) -> Result<&'a str, BsonSourceError> {
+    fn nested_json(
+        &self,
+        value: RawBsonRef<'a>,
+        depth: usize,
+    ) -> Result<SqliteValue<'a>, BsonSourceError> {
         let context = NestedContext {
             options: self,
             error: Cell::new(None),
         };
-        let mut serializer = serde_json::Serializer::new(Vec::new_in(self.arena));
 
-        let result = SerializeNestedValue {
-            value,
-            context: &context,
-            depth,
-        }
-        .serialize(&mut serializer);
-        if let Err(e) = result {
+        SqliteValue::json_text(
+            context.options.arena,
+            SerializeNestedValue {
+                value,
+                context: &context,
+                depth,
+            },
+        )
+        .map_err(|e| {
             // Prefer the original error over the opaque serde_json error wrapping it.
-            return Err(context
+            context
                 .error
                 .take()
-                .unwrap_or(BsonSourceError::WritingJson(e)));
-        }
-
-        let bytes = serializer.into_inner().into_bump_slice();
-        Ok(unsafe {
-            // Safety: serde_json writes valid utf-8
-            str::from_utf8_unchecked(bytes)
+                .unwrap_or(BsonSourceError::WritingJson(e))
         })
     }
 }

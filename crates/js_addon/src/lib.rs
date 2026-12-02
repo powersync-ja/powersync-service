@@ -3,11 +3,18 @@ use napi::Result;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use powersync_service::PowerSyncService;
-use powersync_service::sync_plan::CompatibilityContext;
-use powersync_service::sync_plan::TimeValuePrecision;
+use powersync_service::sync_plan::plan::{
+    ColumnSource, RowProjection, StreamDataSource, TableProcessor,
+};
 use powersync_service::sync_plan::sources::bson::{BsonSourceError, SqliteValueFromBson};
+use powersync_service::sync_plan::table_pattern::{NameMatcher, TablePattern};
+use powersync_service::sync_plan::{
+    CompatibilityContext, DeserializeSyncPlan, Frame, ProcessedGroupMember, ProcessorGroup,
+    Program, ReplicationEmbedder, TimeValuePrecision,
+};
 
 use crate::values::SqliteValueToJs;
+use crate::values::js_to_sqlite_value;
 
 mod log;
 mod values;
@@ -83,4 +90,84 @@ pub fn test_decode_bson<'env>(
     }
 
     Ok(obj)
+}
+
+/// Evaluates a single scalar expression on a source row.
+#[napi(catch_unwind)]
+pub fn test_evaluate_scalar<'env>(
+    env: &'env Env,
+    compatibility: &External<CompatibilityContext>,
+    expression: String,
+    row: Object<'env>,
+) -> Result<Unknown<'env>> {
+    struct FakeEvaluator;
+    impl ReplicationEmbedder for FakeEvaluator {
+        type BucketId = ();
+        type ParameterId = ();
+    }
+
+    // Embed the scalar expression in a bogus data source to evaluate it.
+    let expr = DeserializeSyncPlan {
+        default_schema: "testing",
+    }
+    .scalar_expression(&mut serde_json::Deserializer::from_str(&expression))
+    .map_err(|e| Error::new(Status::InvalidArg, e))?;
+
+    let source = StreamDataSource {
+        processor: TableProcessor {
+            source_table: TablePattern {
+                connection_tag: String::new(),
+                schema: NameMatcher::from_string(String::new()),
+                table: NameMatcher::from_string(String::new()),
+            },
+            filters: vec![],
+            parameters: vec![],
+            table_valued_functions: vec![],
+        },
+        projection: RowProjection::Columns(vec![ColumnSource {
+            alias: String::new(),
+            expr,
+        }]),
+        output_table_name: None,
+    };
+    let mut group = ProcessorGroup::<FakeEvaluator>::default();
+    group.include_data((), &source);
+    let ProcessedGroupMember::Data(data) = &group.processors[0] else {
+        panic!("Expected data source")
+    };
+    let first_output_slot = match &data.projection.columns {
+        RowProjection::Columns(columns) => columns[0].slot,
+        _ => panic!("Expected one output"),
+    };
+
+    // Set up a fake evaluator to be able to include binary outputs, which would be filtered when
+    // evaluting to JSON.
+    let allocator = bumpalo::Bump::new();
+    let mut program = Program::new(
+        Frame::new(
+            &allocator,
+            compatibility,
+            group.num_input_slots,
+            group.num_internal_slots,
+        ),
+        group.max_table_valued_functions,
+    );
+    program.start(&data.common.instructions);
+
+    for (column_name, slot) in &group.input_columns {
+        let key = group.interner.resolve(*column_name).unwrap();
+        if let Some(value) = row.get::<Unknown<'env>>(key)? {
+            let value = js_to_sqlite_value(key, value, &program.frame.arena)?;
+            program.frame[*slot] = value;
+        }
+    }
+
+    if program
+        .next_match()
+        .map_err(|e| Error::new(Status::Unknown, e))?
+    {
+        SqliteValueToJs(program.frame[first_output_slot]).into_unknown(env)
+    } else {
+        Null.into_unknown(env)
+    }
 }

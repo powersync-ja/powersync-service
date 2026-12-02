@@ -30,6 +30,15 @@ export declare namespace RustAddon {
 
   function testDecodeBson(buffer: Uint8Array, compatibility: RustCompatibilityOptions): Record<string, unknown>;
 
+  /**
+   * Deserializes a Sync Plan expression and evaluates it on the given row.
+   */
+  function testEvaluateScalar(
+    compatibility: RustCompatibilityOptions,
+    expression: string,
+    row: Record<string, unknown>
+  ): unknown;
+
   interface RustInitializationOptions {
     /**
      * The winston logger to forward Rust log events to.

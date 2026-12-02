@@ -55,10 +55,10 @@ mod error;
 mod evaluation;
 mod expression;
 mod operators;
-mod plan;
+pub mod plan;
 mod processor_group;
 pub mod sources;
-mod table_pattern;
+pub mod table_pattern;
 mod value;
 
 use std::fmt::Debug;
@@ -67,8 +67,8 @@ pub use compatibility::*;
 pub use deserialize::DeserializeSyncPlan;
 pub use error::EvaluationError;
 pub use evaluation::{
-    BucketData, BucketDataIterator, EvaluatedParameter, Evaluator, InputRow,
-    ParameterLookupIterator, PreparedField, ProjectedRow, RowEvaluation,
+    BucketData, BucketDataIterator, EvaluatedParameter, Evaluator, Frame, InputRow,
+    ParameterLookupIterator, PreparedField, Program, ProjectedRow, RowEvaluation,
 };
 pub use processor_group::ProcessorGroup;
 pub use processor_group::{ProcessedDataSource, ProcessedGroupMember, ProcessedParameterSource};

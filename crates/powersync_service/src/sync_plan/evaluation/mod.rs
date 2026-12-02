@@ -10,12 +10,12 @@ use std::{mem::MaybeUninit, sync::Arc};
 use bumpalo::Bump;
 pub use frame::Frame;
 pub use input_row::{InputRow, PreparedField};
+pub use program::Program;
 pub use projected_row::ProjectedRow;
 
 use crate::sync_plan::{
     CompatibilityContext, EvaluationError, ReplicationEmbedder, SourceTableRef, StringInterner,
     Symbol,
-    evaluation::program::Program,
     processor_group::{
         ProcessedDataSource, ProcessedGroupMember, ProcessedParameterSource, ProcessorGroup, Slot,
     },

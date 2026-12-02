@@ -16,3 +16,4 @@ powersync_service = { workspace = true }
 log = { workspace = true }
 napi = { workspace = true }
 napi-derive = { workspace = true }
+serde_json = { workspace = true }
