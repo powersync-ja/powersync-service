@@ -39,7 +39,12 @@ import { getServerVersion } from '../utils/postgres_version.js';
 import { MissingReplicationSlotError } from './MissingReplicationSlotError.js';
 import { PgManager } from './PgManager.js';
 import { getPgOutputRelation, getRelId, referencedColumnTypeIds } from './PgRelation.js';
-import { checkSourceConfiguration, checkTableRls, getReplicationIdentityColumns } from './replication-utils.js';
+import {
+  checkSourceConfiguration,
+  checkTableRls,
+  getPrimaryKeyColumns,
+  getReplicationIdentityColumns
+} from './replication-utils.js';
 import { rquery } from './rquery.js';
 import {
   ChunkedSnapshotQuery,
@@ -95,6 +100,13 @@ export interface WalStreamOptions {
    * This is only supported on Postgres 17 or later, only affects new replication slots, and is disabled by default.
    */
   slotFailover?: boolean;
+
+  /**
+   * Whether to use the primary key columns as the replica id for `REPLICA IDENTITY FULL`
+   * tables that have a primary key. See the `replica_identity_full_use_primary_key` connection
+   * option for details. Disabled by default.
+   */
+  replicaIdentityFullUsePrimaryKey?: boolean;
 }
 
 interface InitResult {
@@ -311,7 +323,9 @@ export class WalStream {
         this.logger.warn(`Could not check RLS access for ${tableSchema}.${name}`, e);
       }
 
-      const cresult = await getReplicationIdentityColumns(db, relid);
+      const cresult = await getReplicationIdentityColumns(db, relid, {
+        usePrimaryKeyForFullIdentity: this.options.replicaIdentityFullUsePrimaryKey
+      });
 
       const columnTypes = (JSON.parse(row.column_types) as string[]).map((e) => Number(e));
       const tables = await this.handleRelation({
@@ -1206,9 +1220,21 @@ WHERE  oid = $1::regclass`,
 
           for (const msg of messages) {
             if (msg.tag == 'relation') {
+              const descriptor = getPgOutputRelation(msg, this.connections.connectionTag);
+              if (this.options.replicaIdentityFullUsePrimaryKey && msg.replicaIdentity === 'full') {
+                // The relation message only reports the replica identity columns (all columns for
+                // FULL), not the primary key. Look up the current primary key so the replica id
+                // matches what the catalog scan in getQualifiedTableNames resolves. This is not
+                // cached: a primary key change must produce a new replica id so the table is
+                // re-snapshotted rather than silently keyed by stale columns.
+                const primaryKeyColumns = await getPrimaryKeyColumns(this.connections.pool, getRelId(msg), 'primary');
+                if (primaryKeyColumns.length > 0) {
+                  descriptor.replicaIdColumns = primaryKeyColumns;
+                }
+              }
               await this.handleRelation({
                 batch,
-                descriptor: getPgOutputRelation(msg, this.connections.connectionTag),
+                descriptor,
                 snapshot: true,
                 referencedTypeIds: referencedColumnTypeIds(msg)
               });
