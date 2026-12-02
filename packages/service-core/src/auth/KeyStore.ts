@@ -4,7 +4,7 @@ import * as joseV6 from 'jose-v6';
 import secs from '../util/secs.js';
 import { JwtPayload } from './JwtPayload.js';
 import { KeyCollector } from './KeyCollector.js';
-import { KeyOptions, KeySpec, ML_DSA_ALGORITHMS, SUPPORTED_ALGORITHMS } from './KeySpec.js';
+import { KeySpec, ML_DSA_ALGORITHMS, SUPPORTED_ALGORITHMS } from './KeySpec.js';
 import { debugKeyNotFound, mapAuthError, SupabaseAuthDetails } from './utils.js';
 
 type KeySelectionHeader = Pick<jose.JWTHeaderParameters, 'alg' | 'kid'>;
@@ -37,6 +37,8 @@ type KeySelectionHeader = Pick<jose.JWTHeaderParameters, 'alg' | 'kid'>;
  * If we don't have a matching kid, we'll generally just get an error "Could not find an appropriate key...".
  */
 export class KeyStore<Collector extends KeyCollector = KeyCollector> {
+  private readonly warnedSignatureAlgorithms = new Set<string>();
+
   /**
    * @internal
    */
@@ -70,7 +72,7 @@ export class KeyStore<Collector extends KeyCollector = KeyCollector> {
   }
 
   async verifyJwt(token: string, options: { defaultAudiences: string[]; maxAge: string }): Promise<JwtPayload> {
-    const { result, keyOptions } = await this.verifyInternal(token, {
+    const { result, key } = await this.verifyInternal(token, {
       // audience is not checked here, since we vary the allowed audience based on the key
       // audience: options.defaultAudiences,
       clockTolerance: 60,
@@ -80,6 +82,7 @@ export class KeyStore<Collector extends KeyCollector = KeyCollector> {
       requiredClaims: ['sub', 'iat', 'exp']
     });
 
+    const keyOptions = key.options;
     let audiences = options.defaultAudiences;
     if (keyOptions.requiresAudience) {
       // Replace the audience, don't add
@@ -125,14 +128,30 @@ export class KeyStore<Collector extends KeyCollector = KeyCollector> {
       throw new AuthorizationError(ErrorCode.PSYNC_S2101, `Payload parameters must be an object`);
     }
 
-    return new JwtPayload(tokenPayload);
+    const payload = new JwtPayload(tokenPayload);
+    const { alg } = result.protectedHeader;
+    let signatureAlgorithm: string | undefined;
+    if (alg === 'ES256') {
+      signatureAlgorithm = 'ES256 (P-256)';
+    } else if (alg === 'EdDSA' && key.source.crv === 'Ed25519') {
+      signatureAlgorithm = 'EdDSA (Ed25519)';
+    }
+    if (signatureAlgorithm && !this.warnedSignatureAlgorithms.has(signatureAlgorithm)) {
+      this.warnedSignatureAlgorithms.add(signatureAlgorithm);
+      // See the NSA announcement on transitioning to post-quantum cryptography.
+      // https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
+      logger.warn(
+        `Client JWT authentication uses a potentially insecure cipher: ${signatureAlgorithm}. Please consider upgrading to a more secure cipher as soon as possible.`
+      );
+    }
+
+    return payload;
   }
 
   private async verifyInternal(token: string, options: jose.JWTVerifyOptions) {
-    let keyOptions: KeyOptions | undefined = undefined;
+    let key: KeySpec | undefined;
     const resolveKey = async (header: KeySelectionHeader) => {
-      const key = await this.getCachedKey(token, header);
-      keyOptions = key.options;
+      key = await this.getCachedKey(token, header);
       return key.key;
     };
     try {
@@ -147,7 +166,7 @@ export class KeyStore<Collector extends KeyCollector = KeyCollector> {
         alg != null && ML_DSA_ALGORITHMS.includes(alg)
           ? await joseV6.jwtVerify<jose.JWTPayload>(token, resolveKey, options)
           : await jose.jwtVerify(token, resolveKey, options);
-      return { result, keyOptions: keyOptions! };
+      return { result, key: key! };
     } catch (e) {
       throw mapAuthError(e, token);
     }

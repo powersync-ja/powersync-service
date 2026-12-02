@@ -1,11 +1,12 @@
 import { StaticSupabaseKeyCollector } from '@/index.js';
+import { logger } from '@powersync/lib-services-framework';
 import { configFile } from '@powersync/service-types';
 import * as jose from 'jose';
 import * as joseV6 from 'jose-v6';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { CachedKeyCollector } from '../../src/auth/CachedKeyCollector.js';
 import { KeyResult } from '../../src/auth/KeyCollector.js';
 import {
@@ -375,6 +376,40 @@ describe('JWT Auth', () => {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
     });
+  });
+
+  test.each([
+    { alg: 'ES256', crv: 'P-256', warns: true },
+    { alg: 'EdDSA', crv: 'Ed25519', warns: true },
+    { alg: 'EdDSA', crv: 'Ed448', warns: false },
+    { alg: 'ES384', crv: 'P-384', warns: false }
+  ])('warns only for targeted JWT algorithms ($alg with $crv)', async ({ alg, crv, warns }) => {
+    const { privateKey, publicKey } = await jose.generateKeyPair(alg, { crv });
+    const key = { ...(await jose.exportJWK(publicKey)), kid: 'test' };
+    const store = new KeyStore(await StaticKeyCollector.importKeys([key]));
+    const token = await new jose.SignJWT({})
+      .setProtectedHeader({ alg, kid: key.kid })
+      .setSubject('f1')
+      .setIssuedAt()
+      .setAudience('tests')
+      .setExpirationTime('5m')
+      .sign(privateKey);
+    using warnSpy = vi.spyOn(logger, 'warn');
+
+    await expect(store.verifyJwt(token, { defaultAudiences: ['other'], maxAge: '6m' })).rejects.toThrow(
+      'Unexpected "aud" claim value'
+    );
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    const options = { defaultAudiences: ['tests'], maxAge: '6m' };
+    await Promise.all([store.verifyJwt(token, options), store.verifyJwt(token, options)]);
+
+    expect(warnSpy).toHaveBeenCalledTimes(warns ? 1 : 0);
+    if (warns) {
+      expect(warnSpy).toHaveBeenCalledWith(
+        `Client JWT authentication uses a potentially insecure cipher: ${alg} (${crv}). Please consider moving to a more secure cipher.`
+      );
+    }
   });
 
   test('key selection for key with kid', async () => {
