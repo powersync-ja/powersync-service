@@ -1,7 +1,8 @@
 import { CompatibilityContext } from '../compatibility.js';
 import { ColumnDefinition, ColumnType, ExpressionType } from '../ExpressionType.js';
-import { generateSqlFunctions, getOperatorReturnType } from '../sql_functions.js';
+import { getOperatorReturnType } from '../sql_functions.js';
 import { SourceSchema, SourceSchemaTable } from '../types.js';
+import { generateSyncPlanFunctions } from './engine/javascript.js';
 import {
   BinaryExpression,
   CaseWhenExpression,
@@ -214,10 +215,11 @@ class ExpressionTypeInference implements ExpressionVisitor<ColumnSqlParameterVal
   }
 
   visitScalarFunctionCallExpression(expr: ScalarFunctionCallExpression<ColumnSqlParameterValue>): ColumnType {
-    const resolved = ExpressionTypeInference.functions.named[expr.function.toLowerCase()];
+    const resolved = ExpressionTypeInference.functions[expr.function.toLowerCase()];
     const args = expr.parameters.map((p) => visitExpr(this, p, null).type);
 
-    return { type: resolved.getReturnType(args) };
+    // Inference is best-effort, so a function without a known return type shouldn't fail schema generation.
+    return { type: resolved?.getReturnType(args) ?? ExpressionType.ANY };
   }
 
   visitLiteralExpression(expr: LiteralExpression): ColumnType {
@@ -234,7 +236,7 @@ class ExpressionTypeInference implements ExpressionVisitor<ColumnSqlParameterVal
   }
 
   // We don't care about compatibility as these functions are only used to infer types.
-  private static readonly functions = generateSqlFunctions(CompatibilityContext.FULL_BACKWARDS_COMPATIBILITY);
+  private static readonly functions = generateSyncPlanFunctions(CompatibilityContext.FULL_BACKWARDS_COMPATIBILITY);
   static readonly BOOLEAN: ColumnType = { type: ExpressionType.INTEGER, originalType: 'bool' };
   static readonly ANY: ColumnType = { type: ExpressionType.ANY };
 }
