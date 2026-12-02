@@ -1,3 +1,5 @@
+import type { RustAddon } from '@powersync/service-rust-types';
+
 export enum CompatibilityEdition {
   LEGACY = 1,
   SYNC_STREAMS = 2,
@@ -124,6 +126,16 @@ export class CompatibilityContext {
     const serializedThis = this.serialize();
     const serializedOther = other.serialize();
     return JSON.stringify(serializedThis) == JSON.stringify(serializedOther);
+  }
+
+  toRust(addon: typeof RustAddon): RustAddon.RustCompatibilityOptions {
+    return addon.compatibilityOptions(
+      this.isEnabled(CompatibilityOption.timestampsIso8601),
+      this.isEnabled(CompatibilityOption.fixedJsonExtract),
+      this.isEnabled(CompatibilityOption.customTypes),
+      this.isEnabled(CompatibilityOption.fixedBooleanInJson),
+      this.maxTimeValuePrecision?.name
+    );
   }
 
   serialize(): SerializedCompatibilityContext {

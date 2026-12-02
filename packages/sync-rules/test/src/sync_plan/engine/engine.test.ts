@@ -343,6 +343,8 @@ function defineEngineTests(
     expectFunction('instr', [new Uint8Array([0xde, 0xad]), new Uint8Array([0xad])], 2n);
     expectFunction('instr', [new Uint8Array([0xde, 0xad]), new Uint8Array()], 1n);
     expectFunction('instr', [new Uint8Array([0xde, 0xad]), null], null);
+
+    expectFunction('substr', ['hello', 2n, 3n], 'ell');
   });
 
   test('preserves right-nested binary expression precedence', () => {

@@ -20,6 +20,16 @@ export function loadRustAddon(addonPath: string): typeof RustAddon {
 export declare namespace RustAddon {
   function initializeRust(options: RustInitializationOptions): InitializedRustModule;
 
+  function compatibilityOptions(
+    isoTimestamps: boolean,
+    fixedJsonExtract: boolean,
+    customPostgresTypes: boolean,
+    fixedBooleansInJson: boolean,
+    timeValuePrecision?: string
+  ): RustCompatibilityOptions;
+
+  function testDecodeBson(buffer: Uint8Array, compatibility: RustCompatibilityOptions): Record<string, unknown>;
+
   interface RustInitializationOptions {
     /**
      * The winston logger to forward Rust log events to.
@@ -38,5 +48,10 @@ export declare namespace RustAddon {
     readonly '': {
       readonly '': unique symbol;
     };
+  }
+
+  class RustCompatibilityOptions {
+    private constructor();
+    #private;
   }
 }

@@ -10,6 +10,8 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+bson = { workspace = true }
+bumpalo = { workspace = true }
 powersync_service = { workspace = true }
 log = { workspace = true }
 napi = { workspace = true }
