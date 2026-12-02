@@ -12,7 +12,7 @@ import {
   ServiceError
 } from '@powersync/lib-services-framework';
 import { KeyCollector, KeyResult } from './KeyCollector.js';
-import { KeyOptions, KeySpec } from './KeySpec.js';
+import { KeyOptions, KeySpec, ML_DSA_ALGORITHMS } from './KeySpec.js';
 
 export type RemoteJWKSCollectorOptions = {
   lookupOptions?: LookupOptions;
@@ -110,8 +110,13 @@ export class RemoteJWKSCollector implements KeyCollector {
 
     let keys: KeySpec[] = [];
     for (let keyData of data.keys) {
-      if (keyData.kty != 'RSA' && keyData.kty != 'OKP' && keyData.kty != 'EC') {
-        // HS (oct) keys not allowed because they are symmetric
+      // A remote JWKS can contain keys for other algorithms or consumers, including keys not relevant to PowerSync
+      const supportedKeyType =
+        keyData.kty === 'RSA' ||
+        keyData.kty === 'OKP' ||
+        keyData.kty === 'EC' ||
+        (keyData.kty === 'AKP' && ML_DSA_ALGORITHMS.includes(keyData.alg));
+      if (!supportedKeyType) {
         continue;
       }
 

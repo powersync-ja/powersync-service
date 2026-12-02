@@ -1,10 +1,21 @@
 import * as jose from 'jose';
+import * as joseV6 from 'jose-v6';
+import { KeyObject } from 'node:crypto';
 
 export const HS_ALGORITHMS = ['HS256', 'HS384', 'HS512'];
 export const RSA_ALGORITHMS = ['RS256', 'RS384', 'RS512'];
 export const EC_ALGORITHMS = ['ES256', 'ES384', 'ES512'];
 export const OKP_ALGORITHMS = ['EdDSA'];
-export const SUPPORTED_ALGORITHMS = [...HS_ALGORITHMS, ...RSA_ALGORITHMS, ...EC_ALGORITHMS, ...OKP_ALGORITHMS];
+export const ML_DSA_ALGORITHMS = ['ML-DSA-87'];
+export const SUPPORTED_ALGORITHMS = [
+  ...HS_ALGORITHMS,
+  ...RSA_ALGORITHMS,
+  ...EC_ALGORITHMS,
+  ...OKP_ALGORITHMS,
+  ...ML_DSA_ALGORITHMS
+];
+
+type VerificationKey = KeyObject | joseV6.CryptoKey | Uint8Array;
 
 export interface KeyOptions {
   /**
@@ -21,16 +32,22 @@ export interface KeyOptions {
 }
 
 export class KeySpec {
-  key: jose.KeyLike;
+  key: VerificationKey;
   source: jose.JWK;
   options: KeyOptions;
 
   static async importKey(key: jose.JWK, options?: KeyOptions): Promise<KeySpec> {
-    const parsed = (await jose.importJWK(key)) as jose.KeyLike;
-    return new KeySpec(key, parsed, options);
+    // AKP (Algorithm Key Pair) is the RFC 9964 JWK type used for ML-DSA keys.
+    if (key.kty === 'AKP') {
+      if (key.alg == null || !ML_DSA_ALGORITHMS.includes(key.alg) || key.priv !== undefined) {
+        throw new jose.errors.JOSENotSupported('Expected a supported public ML-DSA key');
+      }
+      return new KeySpec(key, await joseV6.importJWK(key), options);
+    }
+    return new KeySpec(key, await jose.importJWK<KeyObject>(key), options);
   }
 
-  constructor(source: jose.JWK, key: jose.KeyLike, options?: KeyOptions) {
+  constructor(source: jose.JWK, key: VerificationKey, options?: KeyOptions) {
     this.source = source;
     this.key = key;
     this.options = options ?? {};
@@ -72,7 +89,11 @@ export class KeySpec {
 
   async isValidSignature(token: string): Promise<boolean> {
     try {
-      await jose.compactVerify(token, this.key);
+      if (this.source.kty === 'AKP') {
+        await joseV6.compactVerify(token, this.key, { algorithms: ML_DSA_ALGORITHMS });
+      } else {
+        await jose.compactVerify(token, this.key);
+      }
       return true;
     } catch (e) {
       if (e.code === 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED') {

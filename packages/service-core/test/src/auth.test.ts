@@ -1,6 +1,10 @@
 import { StaticSupabaseKeyCollector } from '@/index.js';
 import { configFile } from '@powersync/service-types';
 import * as jose from 'jose';
+import * as joseV6 from 'jose-v6';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { AddressInfo } from 'node:net';
 import { describe, expect, test } from 'vitest';
 import { CachedKeyCollector } from '../../src/auth/CachedKeyCollector.js';
 import { KeyResult } from '../../src/auth/KeyCollector.js';
@@ -67,6 +71,7 @@ const EC_ALGORITHM_CURVES = [
 ] satisfies [string, string][];
 
 const EDDSA_CURVES = ['Ed25519', 'Ed448'];
+const ML_DSA_87 = 'ML-DSA-87';
 
 function roundTripJwkThroughPowerSyncConfig(key: jose.JWK): jose.JWK {
   const encoded = configFile.strictJwks.encode({
@@ -99,6 +104,15 @@ async function signAndVerifyWithKey(alg: string, key: jose.JWK, signKey: jose.Ke
   });
 
   expect(verified.parsedPayload.claim).toEqual(alg);
+}
+
+function mlDsaTestJwt(kid?: string) {
+  return new joseV6.SignJWT({})
+    .setProtectedHeader({ alg: ML_DSA_87, kid })
+    .setSubject('f1')
+    .setIssuedAt()
+    .setAudience('tests')
+    .setExpirationTime('5m');
 }
 
 describe('JWT Auth', () => {
@@ -263,7 +277,8 @@ describe('JWT Auth', () => {
         ...HS_ALGORITHMS,
         ...RSA_ALGORITHMS,
         ...EC_ALGORITHM_CURVES.map(([alg]) => alg),
-        ...OKP_ALGORITHMS
+        ...OKP_ALGORITHMS,
+        ML_DSA_87
       ]);
 
       expect([...testedAlgorithms].sort()).toEqual([...SUPPORTED_ALGORITHMS].sort());
@@ -313,6 +328,52 @@ describe('JWT Auth', () => {
 
       expect(key.crv).toEqual(crv);
       await signAndVerifyWithKey(alg, key, privateKey);
+    });
+
+    test.each(['ml-dsa-87', undefined])('verifies ML-DSA-87 with a configured AKP key and kid %s', async (kid) => {
+      const { privateKey, publicKey } = await joseV6.generateKeyPair(ML_DSA_87);
+      const key = { ...(await joseV6.exportJWK(publicKey)), kid, use: 'sig' };
+      const parsedKey = roundTripJwkThroughPowerSyncConfig(key);
+      const store = new KeyStore(await StaticKeyCollector.importKeys([parsedKey]));
+      const token = await mlDsaTestJwt(kid).sign(privateKey);
+
+      expect(key).toMatchObject({ kty: 'AKP', alg: ML_DSA_87, pub: expect.any(String) });
+      expect(parsedKey).toEqual(key);
+      await expect(store.verifyJwt(token, { defaultAudiences: ['tests'], maxAge: '6m' })).resolves.toMatchObject({
+        userIdJson: 'f1'
+      });
+    });
+
+    test('verifies signatures and validates claims using a remote ML-DSA-87 key', async () => {
+      const { privateKey, publicKey } = await joseV6.generateKeyPair(ML_DSA_87);
+      const { privateKey: unrelatedPrivateKey } = await joseV6.generateKeyPair(ML_DSA_87);
+      const key = { ...(await joseV6.exportJWK(publicKey)), kid: 'ml-dsa-87', use: 'sig' };
+      const server = createServer((_request, response) => {
+        response.setHeader('Content-Type', 'application/json');
+        response.end(JSON.stringify({ keys: [{ kty: 'AKP', alg: 'ML-DSA-65', kid: 'unused' }, key] }));
+      });
+
+      try {
+        await once(server.listen(0, '127.0.0.1'), 'listening');
+        const { port } = server.address() as AddressInfo;
+        const collector = new CachedKeyCollector(new RemoteJWKSCollector(`http://127.0.0.1:${port}/jwks`));
+        const store = new KeyStore(collector);
+        const claims = mlDsaTestJwt(key.kid);
+        const token = await claims.sign(privateKey);
+        const options = { defaultAudiences: ['tests'], maxAge: '6m' };
+
+        await expect(store.verifyJwt(token, options)).resolves.toMatchObject({ userIdJson: 'f1' });
+        await expect(store.verifyJwt(token, { ...options, defaultAudiences: ['other'] })).rejects.toThrow(
+          'Unexpected "aud" claim value'
+        );
+        await expect(store.verifyJwt(await claims.sign(unrelatedPrivateKey), options)).rejects.toThrow(
+          'signature verification failed'
+        );
+        const expiredToken = await claims.setExpirationTime(1).sign(privateKey);
+        await expect(store.verifyJwt(expiredToken, options)).rejects.toThrow('JWT has expired');
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     });
   });
 

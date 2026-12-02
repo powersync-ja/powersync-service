@@ -202,8 +202,35 @@ export const jwkEC = t
     description: 'JSON Web Key (JWK) representation of an Elliptic Curve key.'
   });
 
-const jwk = jwkRSA.or(jwkHmac).or(jwkOKP).or(jwkEC).meta({
-  description: 'A JSON Web Key (JWK) representing a cryptographic key. Can be RSA, HMAC, OKP, or EC key types.'
+const jwkAKP = t
+  .object({
+    kty: t.literal('AKP').meta({
+      description: 'Key type identifier for an Algorithm Key Pair (AKP).'
+    }),
+    kid: t.string
+      .meta({
+        description: 'Key ID, a unique identifier for the key.'
+      })
+      .optional(),
+    alg: t.literal('ML-DSA-87').meta({
+      description: 'The ML-DSA-87 signature algorithm defined for JOSE in RFC 9964.'
+    }),
+    pub: t.string.meta({
+      description: 'The ML-DSA-87 public key, Base64 URL encoded.'
+    }),
+    use: t
+      .literal('sig')
+      .meta({
+        description: 'The intended use of the key is signature verification.'
+      })
+      .optional()
+  })
+  .meta({
+    description: 'JSON Web Key (JWK) representation of an ML-DSA-87 public key.'
+  });
+
+const jwk = jwkRSA.or(jwkHmac).or(jwkOKP).or(jwkEC).or(jwkAKP).meta({
+  description: 'A JSON Web Key (JWK) representing a cryptographic key. Can be RSA, HMAC, OKP, EC, or AKP key types.'
 });
 
 export const strictJwks = t

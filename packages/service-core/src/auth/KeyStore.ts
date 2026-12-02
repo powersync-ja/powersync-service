@@ -1,10 +1,13 @@
 import { AuthorizationError, ErrorCode, logger } from '@powersync/lib-services-framework';
 import * as jose from 'jose';
+import * as joseV6 from 'jose-v6';
 import secs from '../util/secs.js';
 import { JwtPayload } from './JwtPayload.js';
 import { KeyCollector } from './KeyCollector.js';
-import { KeyOptions, KeySpec, SUPPORTED_ALGORITHMS } from './KeySpec.js';
+import { KeyOptions, KeySpec, ML_DSA_ALGORITHMS, SUPPORTED_ALGORITHMS } from './KeySpec.js';
 import { debugKeyNotFound, mapAuthError, SupabaseAuthDetails } from './utils.js';
+
+type KeySelectionHeader = Pick<jose.JWTHeaderParameters, 'alg' | 'kid'>;
 
 /**
  * KeyStore to get keys and verify tokens.
@@ -127,23 +130,30 @@ export class KeyStore<Collector extends KeyCollector = KeyCollector> {
 
   private async verifyInternal(token: string, options: jose.JWTVerifyOptions) {
     let keyOptions: KeyOptions | undefined = undefined;
+    const resolveKey = async (header: KeySelectionHeader) => {
+      const key = await this.getCachedKey(token, header);
+      keyOptions = key.options;
+      return key.key;
+    };
     try {
-      const result = await jose.jwtVerify(
-        token,
-        async (header) => {
-          let key = await this.getCachedKey(token, header);
-          keyOptions = key.options;
-          return key.key;
-        },
-        options
-      );
+      let alg: string | undefined;
+      try {
+        alg = jose.decodeProtectedHeader(token).alg;
+      } catch {
+        // Let the verifier report a malformed token through the normal error path.
+      }
+      // jose v4 supports existing Ed448 keys. jose v6 provides RFC 9964 verification.
+      const result =
+        alg != null && ML_DSA_ALGORITHMS.includes(alg)
+          ? await joseV6.jwtVerify<jose.JWTPayload>(token, resolveKey, options)
+          : await jose.jwtVerify(token, resolveKey, options);
       return { result, keyOptions: keyOptions! };
     } catch (e) {
       throw mapAuthError(e, token);
     }
   }
 
-  private async getCachedKey(token: string, header: jose.JWTHeaderParameters): Promise<KeySpec> {
+  private async getCachedKey(token: string, header: KeySelectionHeader): Promise<KeySpec> {
     const kid = header.kid;
     const { keys, errors } = await this.collector.getKeys();
     if (kid) {

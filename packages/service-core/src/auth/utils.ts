@@ -1,12 +1,15 @@
 import { AuthorizationError, ErrorCode } from '@powersync/lib-services-framework';
 import { configFile } from '@powersync/service-types';
 import * as jose from 'jose';
+import * as joseV6 from 'jose-v6';
 import * as urijs from 'uri-js';
 import * as uuid from 'uuid';
 import { KeySpec } from './KeySpec.js';
 import { KeyStore } from './KeyStore.js';
 
-export function mapJoseError(error: jose.errors.JOSEError, token: string): AuthorizationError {
+type JoseError = jose.errors.JOSEError | joseV6.errors.JOSEError;
+
+export function mapJoseError(error: JoseError, token: string): AuthorizationError {
   const tokenDetails = tokenDebugDetails(token);
   if (error.code === jose.errors.JWSInvalid.code || error.code === jose.errors.JWTInvalid.code) {
     return new AuthorizationError(ErrorCode.PSYNC_S2101, 'Token is not a well-formed JWT. Check the token format.', {
@@ -38,7 +41,7 @@ export function mapAuthError(error: any, token: string): AuthorizationError {
   if (error instanceof AuthorizationError) {
     error.tokenDetails ??= tokenDebugDetails(token);
     return error;
-  } else if (error instanceof jose.errors.JOSEError) {
+  } else if (error instanceof jose.errors.JOSEError || error instanceof joseV6.errors.JOSEError) {
     return mapJoseError(error, token);
   }
   return new AuthorizationError(ErrorCode.PSYNC_S2101, error.message, {
@@ -47,14 +50,14 @@ export function mapAuthError(error: any, token: string): AuthorizationError {
   });
 }
 
-export function mapJoseConfigError(error: jose.errors.JOSEError): AuthorizationError {
+export function mapJoseConfigError(error: JoseError): AuthorizationError {
   return new AuthorizationError(ErrorCode.PSYNC_S2201, error.message ?? 'Authorization error', { cause: error });
 }
 
 export function mapAuthConfigError(error: any): AuthorizationError {
   if (error instanceof AuthorizationError) {
     return error;
-  } else if (error instanceof jose.errors.JOSEError) {
+  } else if (error instanceof jose.errors.JOSEError || error instanceof joseV6.errors.JOSEError) {
     return mapJoseConfigError(error);
   }
   return new AuthorizationError(ErrorCode.PSYNC_S2201, error.message ?? 'Auth configuration error', { cause: error });
