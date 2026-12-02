@@ -538,6 +538,7 @@ export class MongoSnapshotter {
     if (upperBound.kind === 'empty') {
       // The lookup saw no matches in a majority read at least as recent as the resume LSN.
       // The caller still marks the snapshot complete, and the change stream handles later matches.
+      this.logger.info(`Skipping replication of ${table.qualifiedName} - no documents match the snapshot filter`);
       return;
     }
 
