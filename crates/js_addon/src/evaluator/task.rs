@@ -24,6 +24,51 @@ pub struct JavaScriptEmbedder {
     max_row_size: usize,
     /// Scratch buffer for serialized bucket parameters of a row.
     bucket_parameters: Vec<u8>,
+    /// Sizes of the last [SerializedOutputs] we've returned, used to pre-allocate buffers for the
+    /// next batch.
+    last_output_sizes: OutputSizeHint,
+}
+
+/// Lengths of the output vectors of a previous batch.
+///
+/// Since batches tend to have similar sizes, reserving these upfront avoids repeatedly growing
+/// (and copying) the output buffers while serializing a batch.
+#[derive(Debug, Default, Clone, Copy)]
+struct OutputSizeHint {
+    buffer: usize,
+    encoded_rows: usize,
+}
+
+impl OutputSizeHint {
+    /// The maximum amount of bytes we eagerly allocate based on previous batches.
+    const MAX_EAGER_BYTES: usize = 8 * 1024 * 1024;
+
+    fn of(outputs: &SerializedOutputs) -> Self {
+        Self {
+            buffer: outputs.buffer.len(),
+            encoded_rows: outputs.encoded_rows.len(),
+        }
+    }
+
+    fn allocate(self) -> SerializedOutputs {
+        const ROW_SIZE: usize = size_of::<u32>();
+
+        let mut buffer = self.buffer;
+        let mut encoded_rows = self.encoded_rows;
+        let total = buffer.saturating_add(encoded_rows.saturating_mul(ROW_SIZE));
+        if total > Self::MAX_EAGER_BYTES {
+            // Scale both down proportionally to stay within bounds.
+            let scale = Self::MAX_EAGER_BYTES as f64 / total as f64;
+            buffer = (buffer as f64 * scale) as usize;
+            encoded_rows = (encoded_rows as f64 * scale) as usize;
+        }
+
+        SerializedOutputs {
+            buffer: Vec::with_capacity(buffer),
+            encoded_rows: Vec::with_capacity(encoded_rows),
+            ..Default::default()
+        }
+    }
 }
 
 impl ReplicationEmbedder for JavaScriptEmbedder {
@@ -37,12 +82,13 @@ impl JavaScriptEmbedder {
             compatibility,
             max_row_size,
             bucket_parameters: Default::default(),
+            last_output_sizes: Default::default(),
         }
     }
 
     pub fn process_batch(&mut self, batch: InputBatch) -> Result<SerializedOutputs> {
         let mut evaluator = Evaluator::new(self.compatibility.clone());
-        let mut outputs = SerializedOutputs::default();
+        let mut outputs = self.last_output_sizes.allocate();
 
         for (i, document) in batch.documents().enumerate() {
             let input_offset = i as u32;
@@ -75,6 +121,7 @@ impl JavaScriptEmbedder {
             }
         }
 
+        self.last_output_sizes = OutputSizeHint::of(&outputs);
         Ok(outputs)
     }
 
