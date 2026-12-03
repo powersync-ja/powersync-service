@@ -554,8 +554,9 @@ export class MongoSnapshotter {
     let lastProgressAt = performance.now();
     let pendingKey: Uint8Array | null = null;
     let pendingProgress = false;
+    // The final progress is persisted after the loop, when the index is past the last partition.
     const describeProgress = () =>
-      `${table.formatSnapshotProgress()}${partitionCount > 1 ? ` partition ${partitionIndex + 1}/${partitionCount}` : ''}`;
+      `${table.formatSnapshotProgress()}${partitionCount > 1 ? ` partition ${Math.min(partitionIndex + 1, partitionCount)}/${partitionCount}` : ''}`;
     const persistProgress = async () => {
       if (!pendingProgress) {
         return;
