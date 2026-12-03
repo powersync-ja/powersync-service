@@ -211,9 +211,9 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
     this.batch = null;
     if (input != null && this.rustEvaluator != null && input.length > 0) {
       // The batch is complete, so start evaluating undecoded rows in the background. This overlaps with waiting for
-      // the writer lock and the predecessor's publication, flushInner() awaits the results.
+      // the writer lock, the predecessor's publication and the source record lookup. prepareRows() awaits the results.
       input.rustEvaluation = this.rustEvaluator.evaluate(input.batch);
-      // Failures are surfaced by flushInner(). Avoid unhandled rejections if the input is abandoned before that.
+      // Failures are surfaced by prepareRows(). Avoid unhandled rejections if the input is abandoned before that.
       input.rustEvaluation.catch(() => {});
     }
     return input;
@@ -365,11 +365,6 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
       await this.prepareCustomWriteCheckpoints(checkpoints);
     }
     await this.pipeline.capacity();
-    if (input?.rustEvaluation != null) {
-      // Wait for Rust results before pinning the read overlay. prepareRows() uses them instead of evaluating in JS.
-      using _rust = this.tracer.span('storage', 'wait_for_rust');
-      await input.rustEvaluation;
-    }
     const overlay = this.pipeline.beginRead();
     let prepared: PreparedRows;
     try {
@@ -674,6 +669,11 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
         for (const op of missing) {
           records.set(op.internalBeforeKey, loaded.get(op.internalBeforeKey) ?? null);
         }
+      }
+      if (input.rustEvaluation != null) {
+        // Rust is evaluating rows on a background thread, we need results as we start iterating over blocks.
+        using _rust = this.tracer.span('storage', 'wait_for_rust');
+        await input.rustEvaluation;
       }
       let group: PersistedBatchV3 | null = this.createPersistedBatch(writtenSize);
       for (const op of block) {
