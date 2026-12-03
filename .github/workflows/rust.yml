@@ -44,6 +44,13 @@ jobs:
       - name: Unit tests
         run: cargo test --all
 
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: Cargo deny check
+        run: cargo deny --locked check
+
   build:
     name: Build Rust Addon (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
