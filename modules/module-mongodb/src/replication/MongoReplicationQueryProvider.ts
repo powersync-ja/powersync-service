@@ -23,6 +23,41 @@ export interface MongoReplicationQueryProviderContext {
 }
 
 /**
+ * One part of a table snapshot. The snapshot pages each partition in `_id` order, one partition after another.
+ */
+export interface MongoSnapshotPartition {
+  /**
+   * Stable identifier recorded in snapshot resume keys. The snapshotter treats it as opaque.
+   */
+  id: string;
+  /**
+   * Find predicate selecting this partition's documents, or null to snapshot the whole collection.
+   * Filtered partitions use simple collation, combined with the `_id` continuation predicate.
+   */
+  filter: mongo.Filter<mongo.Document> | null;
+  /**
+   * Optional superset of `filter` that MongoDB can count from index keys alone, used for progress estimates.
+   */
+  estimateFilter?: mongo.Filter<mongo.Document>;
+}
+
+/**
+ * How a table snapshot is split into partitions.
+ *
+ * Together the partitions must match exactly the documents that streaming treats as selected. They should not
+ * overlap: overlapping partitions stay correct, because the snapshot writer skips rows it already wrote, but read the
+ * same documents more than once. The same sync config and source indexes must produce the same partitions, in the
+ * same order and with the same IDs, while a table's snapshot is in progress.
+ */
+export interface MongoSnapshotPartitionPlan {
+  /**
+   * Identifies the partitioning, so a resumed snapshot can detect a different plan and restart the table.
+   */
+  fingerprint: string;
+  partitions: MongoSnapshotPartition[];
+}
+
+/**
  * Adapts snapshot selection and the stream of source changes for one replication implementation.
  * The MongoDB module owns cursor options, namespaces, BSON parsing, large-event reassembly and durable progress.
  */
@@ -46,13 +81,15 @@ export interface MongoReplicationQueryProvider {
   openChangeStream(context: MongoReplicationStreamContext): AsyncIterableIterator<MongoReplicationStreamBatch>;
 
   /**
-   * Returns an additional MongoDB find predicate for a physical source table.
-   * Return null to snapshot without an additional filter. Snapshot selection must agree with the
+   * Returns the partitions to snapshot for a physical source table. Return a single partition, for example with
+   * {@link singleSnapshotPartition}, for one filtered or unfiltered query. Snapshot selection must agree with the
    * provider's streaming rules so both paths replicate the same set of documents.
-   * Expressions can be supplied as { $expr: ... }. The snapshot query combines the filter with its
-   * _id continuation predicate and uses simple collation whenever a filter is supplied.
+   * Expressions can be supplied as { $expr: ... }. The collection handle allows checks such as listing indexes.
    */
-  getSnapshotFilter(table: SourceTable): mongo.Filter<mongo.Document> | null;
+  getSnapshotPartitions(options: {
+    table: SourceTable;
+    collection: mongo.Collection;
+  }): Promise<MongoSnapshotPartitionPlan>;
 }
 
 /**
@@ -66,9 +103,16 @@ export type MongoReplicationQueryProviderFactory = (
  * Uses the standard MongoDB reader and snapshot selection without additional filtering or event translation.
  */
 export const DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER: MongoReplicationQueryProvider = {
-  getSnapshotFilter: () => null,
+  getSnapshotPartitions: async () => singleSnapshotPartition(null),
   openChangeStream: ({ open }) => open({})
 };
+
+/**
+ * A plan that snapshots the table with one query, optionally filtered.
+ */
+export function singleSnapshotPartition(filter: mongo.Filter<mongo.Document> | null): MongoSnapshotPartitionPlan {
+  return { fingerprint: 'single', partitions: [{ id: 'all', filter }] };
+}
 
 /**
  * Places provider stages after namespace selection and before optional large-event splitting.

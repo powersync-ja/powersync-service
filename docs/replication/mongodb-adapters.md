@@ -8,7 +8,7 @@ The default provider preserves ordinary MongoDB and DocumentDB replication:
 
 ```ts
 const PROVIDER: MongoReplicationQueryProvider = {
-  getSnapshotFilter: () => null,
+  getSnapshotPartitions: async () => singleSnapshotPartition(null),
   openChangeStream: ({ open }) => open({})
 };
 ```
@@ -19,13 +19,21 @@ which documents belong in the filtered set.
 
 ## Snapshot selection
 
-`getSnapshotFilter(table)` receives a resolved physical source table and returns an additional `find` predicate,
-or `null` for ordinary snapshots. An aggregation expression can be supplied as `{ $expr: expression }`.
-The snapshot query combines that predicate with its `_id` continuation using `$and`, so pagination does not
-replace an existing `$expr` or `_id` condition. Filtered snapshots use simple collation; unfiltered snapshots
-retain the existing collection-default behavior.
+`getSnapshotPartitions({ table, collection })` receives a resolved physical source table and its collection, and
+returns a partition plan: a `fingerprint` and a list of partitions, each with an `id` and a `find` predicate (or
+`null` for an unfiltered partition). `singleSnapshotPartition(filter)` builds the common one-query plan. An
+aggregation expression can be supplied as `{ $expr: expression }`. The snapshot pages each partition in `_id` order,
+one partition after another. Each query combines the partition's predicate with its `_id` continuation using `$and`,
+so pagination does not replace an existing `$expr` or `_id` condition. Filtered snapshots use simple collation;
+unfiltered snapshots retain the existing collection-default behavior.
 
-Filtered snapshots first attempt an exact count using the snapshot predicate and simple collation, with a
+Splitting helps when one predicate would make MongoDB choose a poor plan. For example, a large `$in` on `store_id` can be split into one partition per store, which an index such as `{ store_id: 1, _id: 1 }` serves directly. Together the partitions must select exactly the documents that streaming treats as selected. They should not overlap: overlap stays correct, because the snapshot writer skips rows it already wrote, but reads the same documents more than once. The same sync config and source indexes must produce the same partitions, in the same order and with the same IDs.
+
+Before paging a filtered partition, the snapshot looks up its last matching `_id` and uses it as an inclusive upper bound, so the last page does not scan past the final match. A partition with no matches is skipped. If a lookup times out, the rest of the table is paged without bounds.
+
+Resume keys record the partition: one-partition plans save `{ _id }`, and others save `{ fingerprint, partition, _id }`. If a resumed snapshot finds a different fingerprint, or a partition ID the plan no longer has, it logs a warning and restarts that table.
+
+Filtered single-partition snapshots first attempt an exact count using the snapshot predicate and simple collation, with a
 10-second timeout. If that fails, the service spends up to another 10 seconds estimating the filtered total:
 it reads the collection's estimated document count, samples 1% of the documents (at least one, capped at 10,000),
 and scales the fraction matching the predicate by the collection estimate. The sample runs before the filter,
@@ -35,6 +43,8 @@ Known totals use the existing estimate notation, such as `3/~100`. If the fallba
 or the sample has no matching documents, progress reports an unknown total, such as `3/?`. A sample with no
 matches does not establish that the filtered collection is empty. Replication cancellation interrupts the
 attempts. Unfiltered snapshots retain the collection's estimated document count.
+
+Multi-partition snapshots instead sum an exact count per partition, using the partition's optional `estimateFilter`. Providers can supply a superset of the partition predicate that MongoDB counts from index keys alone, such as `{ store_id: 'store-1' }` without the `$expr` check. If any count fails, the total is unknown; there is no per-partition sample.
 
 The provider can implement `validateSource({ connectionManager, isDocumentDb })` to reject unsupported source
 capabilities before queries open. Both replication and the snapshotter call it, so implementations should permit
@@ -86,7 +96,8 @@ import {
   filterMongoReplicationStream,
   MongoReplicationFilter,
   MongoReplicationFilterResult,
-  MongoReplicationQueryProvider
+  MongoReplicationQueryProvider,
+  singleSnapshotPartition
 } from '@powersync/service-module-mongodb';
 
 const FILTER: MongoReplicationFilter = (event) =>
@@ -95,7 +106,8 @@ const FILTER: MongoReplicationFilter = (event) =>
     : MongoReplicationFilterResult.EXCLUDE;
 
 const PROVIDER: MongoReplicationQueryProvider = {
-  getSnapshotFilter: () => ({ $expr: { $regexMatch: { input: '$_id', regex: '^public-' } } }),
+  getSnapshotPartitions: async () =>
+    singleSnapshotPartition({ $expr: { $regexMatch: { input: '$_id', regex: '^public-' } } }),
   openChangeStream: ({ open }) => filterMongoReplicationStream({ batches: open({}), filter: FILTER })
 };
 ```

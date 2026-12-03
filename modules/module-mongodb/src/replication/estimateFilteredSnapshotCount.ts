@@ -1,6 +1,7 @@
 import type { mongo } from '@powersync/lib-service-mongodb';
 import type { Logger } from '@powersync/lib-services-framework';
 import { performance } from 'node:perf_hooks';
+import type { MongoSnapshotPartition } from './MongoReplicationQueryProvider.js';
 
 const COUNT_TIMEOUT_MS = 10_000;
 /**
@@ -90,4 +91,34 @@ export async function estimateFilteredSnapshotCount(options: {
     logger.debug(`Filtered snapshot sample unavailable for ${collection.namespace}; total remains unknown`, error);
     return -1;
   }
+}
+
+/**
+ * Sum exact counts of each partition's estimate filter, which providers can make countable from index keys alone.
+ * The first failed count leaves progress unknown (-1); a per-partition sample would cost a collection sample each.
+ */
+export async function estimatePartitionedSnapshotCount(options: {
+  collection: mongo.Collection;
+  partitions: MongoSnapshotPartition[];
+  signal: AbortSignal;
+  logger: Logger;
+}): Promise<number> {
+  const { collection, partitions, signal, logger } = options;
+  let total = 0;
+  for (const partition of partitions) {
+    signal.throwIfAborted();
+    try {
+      total += await collection.countDocuments(partition.estimateFilter ?? partition.filter ?? {}, {
+        collation: { locale: 'simple' },
+        readConcern: 'majority',
+        timeoutMS: COUNT_TIMEOUT_MS,
+        signal
+      });
+    } catch (error) {
+      signal.throwIfAborted();
+      logger.debug(`Partitioned snapshot count unavailable for ${collection.namespace}; total remains unknown`, error);
+      return -1;
+    }
+  }
+  return total;
 }
