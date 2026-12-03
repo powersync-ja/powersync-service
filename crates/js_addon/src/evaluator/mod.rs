@@ -2,7 +2,10 @@ mod format;
 mod plan;
 mod task;
 
-use std::sync::{Arc, Mutex};
+use std::{
+    panic::{self, AssertUnwindSafe},
+    sync::{Arc, Mutex},
+};
 
 use napi::{
     Env, Error, Task,
@@ -56,7 +59,7 @@ impl Evaluator {
         *guard = Some(embedder);
     }
 
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn evaluate_sync(&self, batch: JavaScriptInputBatch) -> Result<SerializedOutputs> {
         let batch = batch.resolve();
         self.evaluate(batch)
@@ -116,7 +119,26 @@ impl Task for EvaluateAsync {
             return Err(Error::from_reason("already invokved"));
         };
 
-        self.evaluator.evaluate(batch)
+        // Panics in the evaluator would otherwise abort the entire process when unwinding into the
+        // libuv worker thread. Turn them into errors instead. If evaluation panics, the embedder
+        // isn't returned to the cache, so a potentially inconsistent embedder won't be reused.
+        let evaluator = &self.evaluator;
+        match panic::catch_unwind(AssertUnwindSafe(|| evaluator.evaluate(batch))) {
+            Ok(result) => result,
+            Err(payload) => {
+                let message = if let Some(s) = payload.downcast_ref::<&'static str>() {
+                    *s
+                } else if let Some(s) = payload.downcast_ref::<String>() {
+                    s.as_str()
+                } else {
+                    "unknown panic payload"
+                };
+
+                Err(Error::from_reason(format!(
+                    "Internal error: Rust evaluator panicked: {message}"
+                )))
+            }
+        }
     }
 
     fn resolve(&mut self, _: Env, output: SerializedOutputs) -> Result<Self::JsValue> {
