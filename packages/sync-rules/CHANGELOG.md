@@ -1,5 +1,15 @@
 # @powersync/service-sync-rules
 
+## 0.45.2
+
+### Patch Changes
+
+- 67767c0: Interpret numeric literals in Sync Streams as doubles when they're out-of-range for 64-bit signed integer values.
+- cf6c97d: Fix client-side schema generation failing for Sync Streams that select a column using `->`, `->>` or `SUBSTRING(x FROM a FOR b)`, and support `SUBSTRING(x FROM a FOR b)` in the JavaScript expression engine.
+- 1100d35: Warn when a Sync Stream defines two columns with the same name.
+- Updated dependencies [bc89e42]
+  - @powersync/service-rust-types@0.1.0
+
 ## 0.45.1
 
 ### Patch Changes
