@@ -95,27 +95,43 @@ export function syncLineToBson(line: string | Record<string, any>): Buffer {
   }
 }
 
-export async function* bsonLines(iterator: AsyncIterable<string | null | Record<string, any>>): AsyncGenerator<Buffer> {
-  for await (let line of iterator) {
-    if (line == null) {
-      // Empty value just to flush iterator memory
-      continue;
-    } else {
-      yield syncLineToBson(line);
+export type SyncLineBatch = Array<string | null | Record<string, any>>;
+
+export async function* bsonLines(iterator: AsyncIterable<SyncLineBatch>): AsyncGenerator<Buffer> {
+  for await (let batch of iterator) {
+    const buffers: Buffer[] = [];
+    for (let line of batch) {
+      if (line == null) {
+        // Empty value just to flush iterator memory
+        continue;
+      } else {
+        buffers.push(syncLineToBson(line));
+      }
+    }
+    if (buffers.length == 1) {
+      yield buffers[0];
+    } else if (buffers.length > 1) {
+      yield Buffer.concat(buffers);
     }
   }
 }
 
-export async function* ndjson(iterator: AsyncIterable<string | null | Record<string, any>>): AsyncGenerator<string> {
-  for await (let data of iterator) {
-    if (data == null) {
-      // Empty value to flush iterator memory
-      continue;
-    } else if (typeof data == 'string') {
-      // Pre-serialized value
-      yield data + '\n';
-    } else {
-      yield JSON.stringify(data) + '\n';
+export async function* ndjson(iterator: AsyncIterable<SyncLineBatch>): AsyncGenerator<string> {
+  for await (let batch of iterator) {
+    const lines: string[] = [];
+    for (let data of batch) {
+      if (data == null) {
+        // Empty value to flush iterator memory
+        continue;
+      } else if (typeof data == 'string') {
+        // Pre-serialized value
+        lines.push(data + '\n');
+      } else {
+        lines.push(JSON.stringify(data) + '\n');
+      }
+    }
+    if (lines.length > 0) {
+      yield lines.join('');
     }
   }
 }
@@ -139,17 +155,22 @@ export async function* transformToBytesTracked(
 }
 
 /**
- * Coalesce consecutive chunks that are already ready within the same event loop turn
- * into a single Buffer, up to {@link maxBatchBytes}. This avoids emitting back-to-back
- * small frames (such as `checkpoint` followed immediately by `checkpoint_complete`).
+ * Group lines that are already ready within the same event loop turn into batches.
+ * Serializing a whole batch produces a single chunk downstream, which keeps related
+ * lines (such as the last data line and `checkpoint_complete`) in the same write.
+ * `null` values only flush iterator memory and are skipped during serialization,
+ * so they never split a batch.
  */
-export async function* coalesceChunks(
-  iterator: AsyncIterable<Buffer>,
-  maxBatchBytes = 16 * 1024
-): AsyncGenerator<Buffer> {
+export async function* batchSyncLines(
+  iterator: AsyncIterable<string | null | Record<string, any>>
+): AsyncGenerator<SyncLineBatch> {
   const source = iterator[Symbol.asyncIterator]();
-  let pendingNext: Promise<PromiseSettledResult<IteratorResult<Buffer>>> | undefined;
+  let pendingNext: Promise<PromiseSettledResult<IteratorResult<string | null | Record<string, any>>>> | undefined;
   let iterationFailure: { error: unknown } | undefined;
+  // A source error observed while gathering a batch is only thrown after the batch is
+  // yielded. If the consumer stops while we are suspended at that yield, the error would
+  // otherwise be lost, so it is tracked here for the cleanup path as well.
+  let pendingSourceError: { error: unknown } | undefined;
 
   try {
     while (true) {
@@ -163,12 +184,11 @@ export async function* coalesceChunks(
         return;
       }
 
-      const chunks: Buffer[] = [first.value.value];
-      let totalBytes = first.value.value.length;
+      const batch: SyncLineBatch = [first.value.value];
       let doneAfterFlush = false;
       let errorAfterFlush: { error: unknown } | undefined;
 
-      while (totalBytes < maxBatchBytes) {
+      while (true) {
         const next = settledPromise(source.next());
         let immediate: NodeJS.Immediate;
         const tick = new Promise<'tick'>((resolve) => {
@@ -176,7 +196,8 @@ export async function* coalesceChunks(
         });
 
         const winner = await safeRace<
-          { kind: 'next'; result: PromiseSettledResult<IteratorResult<Buffer>> } | { kind: 'tick' }
+          | { kind: 'next'; result: PromiseSettledResult<IteratorResult<string | null | Record<string, any>>> }
+          | { kind: 'tick' }
         >([next.then((result) => ({ kind: 'next' as const, result })), tick.then(() => ({ kind: 'tick' as const }))]);
 
         if (winner.kind === 'tick') {
@@ -188,19 +209,20 @@ export async function* coalesceChunks(
         const { result } = winner;
         if (result.status === 'rejected') {
           errorAfterFlush = { error: result.reason };
+          pendingSourceError = errorAfterFlush;
           break;
         }
         if (result.value.done) {
           doneAfterFlush = true;
           break;
         }
-        chunks.push(result.value.value);
-        totalBytes += result.value.value.length;
+        batch.push(result.value.value);
       }
 
-      yield chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+      yield batch;
 
       if (errorAfterFlush !== undefined) {
+        pendingSourceError = undefined;
         throw errorAfterFlush.error;
       }
       if (doneAfterFlush) {
@@ -216,14 +238,17 @@ export async function* coalesceChunks(
       pendingNext
     ]);
     const errors = iterationFailure ? [iterationFailure.error] : [];
+    if (pendingSourceError !== undefined && !errors.includes(pendingSourceError.error)) {
+      errors.push(pendingSourceError.error);
+    }
     for (const result of [closed, read]) {
       if (result?.status === 'rejected' && !isAbortError(result.reason) && !errors.includes(result.reason)) {
         errors.push(result.reason);
       }
     }
     if (errors.length > 1) {
-      throw new AggregateError(errors, 'Chunk coalescing and cleanup both failed', { cause: errors[0] });
-    } else if (errors.length === 1 && !iterationFailure) {
+      throw new AggregateError(errors, 'Line batching and cleanup both failed', { cause: errors[0] });
+    } else if (errors.length === 1 && errors[0] !== iterationFailure?.error) {
       throw errors[0];
     }
   }

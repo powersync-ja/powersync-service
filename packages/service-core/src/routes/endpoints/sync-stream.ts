@@ -90,8 +90,9 @@ export const syncStreamed = routeDefinition({
         isEncodingAsBson: useBson
       });
 
-      const byteContents = useBson ? sync.bsonLines(syncLines) : sync.ndjson(syncLines);
-      const plainStream = Readable.from(sync.coalesceChunks(sync.transformToBytesTracked(byteContents, tracker)), {
+      const batchedLines = sync.batchSyncLines(syncLines);
+      const byteContents = useBson ? sync.bsonLines(batchedLines) : sync.ndjson(batchedLines);
+      const plainStream = Readable.from(sync.transformToBytesTracked(byteContents, tracker), {
         objectMode: false,
         highWaterMark: 16 * 1024
       });

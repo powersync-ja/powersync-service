@@ -1,5 +1,6 @@
-import { acquireSemaphoreAbortable, coalesceChunks, isAbortError } from '@/index.js';
+import { acquireSemaphoreAbortable, batchSyncLines, bsonLines, isAbortError, ndjson } from '@/index.js';
 import { Semaphore, SemaphoreInterface } from 'async-mutex';
+import { serialize } from 'bson';
 import { setTimeout } from 'node:timers/promises';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -90,48 +91,48 @@ describe('acquireSemaphoreAbortable', () => {
   });
 });
 
-describe('coalesceChunks', () => {
-  test('coalesces chunks ready in the same event loop turn into a single Buffer', async () => {
+describe('batchSyncLines', () => {
+  test('batches lines ready in the same event loop turn', async () => {
     async function* source() {
-      yield Buffer.from('{"checkpoint":1}\n');
+      yield 'line1';
       await Promise.resolve();
       await Promise.resolve();
-      yield Buffer.from('{"checkpoint_complete":1}\n');
+      yield 'line2';
       await new Promise((resolve) => globalThis.setTimeout(resolve, 25));
-      yield Buffer.from('{"token_expires_in":60}\n');
+      yield 'line3';
     }
 
-    const batches: string[] = [];
-    for await (const chunk of coalesceChunks(source())) {
-      batches.push(chunk.toString('utf8'));
+    const batches: unknown[][] = [];
+    for await (const batch of batchSyncLines(source())) {
+      batches.push(batch);
     }
 
-    expect(batches).toEqual(['{"checkpoint":1}\n{"checkpoint_complete":1}\n', '{"token_expires_in":60}\n']);
+    expect(batches).toEqual([['line1', 'line2'], ['line3']]);
   });
 
-  test('flushes when maxBatchBytes is reached without waiting for next tick', async () => {
+  test('does not split a batch at null memory-flush markers', async () => {
     async function* source() {
-      yield Buffer.from('aaaa');
-      yield Buffer.from('bbbb');
-      yield Buffer.from('cccc');
+      yield 'data';
+      yield null;
+      yield { checkpoint_complete: {} };
     }
 
-    const batches: string[] = [];
-    for await (const chunk of coalesceChunks(source(), 6)) {
-      batches.push(chunk.toString('utf8'));
+    const batches: unknown[][] = [];
+    for await (const batch of batchSyncLines(source())) {
+      batches.push(batch);
     }
 
-    expect(batches).toEqual(['aaaabbbb', 'cccc']);
+    expect(batches).toEqual([['data', null, { checkpoint_complete: {} }]]);
   });
 
-  test('flushes buffered chunks before propagating an error from the next item', async () => {
+  test('flushes the pending batch before propagating an error from the next item', async () => {
     async function* source() {
-      yield Buffer.from('line1\n');
+      yield 'line1';
       throw new Error('boom');
     }
 
-    const iter = coalesceChunks(source())[Symbol.asyncIterator]();
-    await expect(iter.next()).resolves.toEqual({ done: false, value: Buffer.from('line1\n') });
+    const iter = batchSyncLines(source())[Symbol.asyncIterator]();
+    await expect(iter.next()).resolves.toEqual({ done: false, value: ['line1'] });
     await expect(iter.next()).rejects.toThrow('boom');
   });
 
@@ -140,19 +141,19 @@ describe('coalesceChunks', () => {
     let yieldedThird = false;
     async function* source() {
       try {
-        yield Buffer.from('line1\n');
+        yield 'line1';
         await setTimeout(20);
-        yield Buffer.from('line2\n');
+        yield 'line2';
         yieldedThird = true;
-        yield Buffer.from('line3\n');
+        yield 'line3';
       } finally {
         closed = true;
       }
     }
 
-    const iter = coalesceChunks(source())[Symbol.asyncIterator]();
+    const iter = batchSyncLines(source())[Symbol.asyncIterator]();
     const first = await iter.next();
-    expect(first.value?.toString('utf8')).toBe('line1\n');
+    expect(first.value).toEqual(['line1']);
     await iter.return?.(undefined);
     expect(closed).toBe(true);
     expect(yieldedThird).toBe(false);
@@ -161,30 +162,30 @@ describe('coalesceChunks', () => {
   test('propagates non-abort cleanup errors when stopped early', async () => {
     async function* source() {
       try {
-        yield Buffer.from('line1\n');
+        yield 'line1';
       } finally {
         throw new Error('cleanup failed');
       }
     }
 
-    const iter = coalesceChunks(source(), 6)[Symbol.asyncIterator]();
-    await expect(iter.next()).resolves.toEqual({ done: false, value: Buffer.from('line1\n') });
+    const iter = batchSyncLines(source())[Symbol.asyncIterator]();
+    await expect(iter.next()).resolves.toEqual({ done: false, value: ['line1'] });
     await expect(iter.return?.(undefined)).rejects.toThrow('cleanup failed');
   });
 
   test('ignores AbortError from pending read during cleanup while propagating real errors', async () => {
     let returnCalls = 0;
     const abortError = new DOMException('Cancelled', 'AbortError');
-    const source: AsyncIterable<Buffer> = {
+    const source: AsyncIterable<string | null | Record<string, any>> = {
       [Symbol.asyncIterator]() {
         let step = 0;
         let rejectPending: ((reason: unknown) => void) | undefined;
         return {
           next() {
             if (step++ === 0) {
-              return Promise.resolve({ done: false, value: Buffer.from('line1\n') });
+              return Promise.resolve({ done: false, value: 'line1' });
             }
-            return new Promise<IteratorResult<Buffer>>((_resolve, reject) => {
+            return new Promise<IteratorResult<string | null | Record<string, any>>>((_resolve, reject) => {
               rejectPending = reject;
             });
           },
@@ -197,9 +198,38 @@ describe('coalesceChunks', () => {
       }
     };
 
-    const iter = coalesceChunks(source)[Symbol.asyncIterator]();
-    await expect(iter.next()).resolves.toEqual({ done: false, value: Buffer.from('line1\n') });
+    const iter = batchSyncLines(source)[Symbol.asyncIterator]();
+    await expect(iter.next()).resolves.toEqual({ done: false, value: ['line1'] });
     await expect(iter.return?.(undefined)).resolves.toEqual({ done: true, value: undefined });
     expect(returnCalls).toBe(1);
+  });
+});
+
+describe('bsonLines and ndjson', () => {
+  test('serialize a whole batch into a single chunk', async () => {
+    async function* batches() {
+      yield [{ checkpoint: {} }, null, { checkpoint_complete: {} }];
+      yield [{ token_expires_in: 60 }];
+    }
+
+    const bson: Buffer[] = [];
+    for await (const chunk of bsonLines(batches())) {
+      bson.push(chunk);
+    }
+    expect(bson).toHaveLength(2);
+    expect(bson[0]).toEqual(Buffer.concat([serialize({ checkpoint: {} }), serialize({ checkpoint_complete: {} })]));
+
+    async function* batches2() {
+      yield [{ checkpoint: {} }, null, { checkpoint_complete: {} }];
+      yield [{ token_expires_in: 60 }];
+    }
+    const json: string[] = [];
+    for await (const chunk of ndjson(batches2())) {
+      json.push(chunk);
+    }
+    expect(json).toEqual([
+      `${JSON.stringify({ checkpoint: {} })}\n${JSON.stringify({ checkpoint_complete: {} })}\n`,
+      `${JSON.stringify({ token_expires_in: 60 })}\n`
+    ]);
   });
 });

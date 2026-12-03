@@ -479,6 +479,98 @@ bucket_definitions:
     expect(lines[0]).toHaveProperty('checkpoint');
     expect(lines[1]).toHaveProperty('checkpoint_complete');
   });
+
+  it('coalesces the last data line and checkpoint_complete into one chunk', async () => {
+    // Regression coverage for https://github.com/powersync-ja/powersync-service/issues/922:
+    // on a quiet stream the closing line must leave in the same write as the data line
+    // before it, including the null memory-flush marker in between.
+    const syncRules = parseSyncConfig(
+      /* yaml */ `
+        # sync config fixture.
+        config:
+          edition: 3
+        streams:
+          stream:
+            query: SELECT id, description, value FROM test_full_pk
+      `,
+      { defaultSchema: 'public' }
+    ).config.hydrate(defaultHydrationOptions);
+    const storage = {
+      getParsedSyncRules() {
+        return syncRules;
+      },
+      watchCheckpointChanges: async function* ({ signal }: { signal: AbortSignal }) {
+        yield {
+          base: {
+            checkpoint: 1n,
+            lsn: '1',
+            getParameterSets: async () => []
+          },
+          writeCheckpoint: null,
+          update: CHECKPOINT_INVALIDATE_ALL
+        };
+        await new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+      },
+      getChecksums: async (_checkpoint: unknown, buckets: { bucket: string }[]) =>
+        new Map(buckets.map(({ bucket }) => [bucket, { bucket, checksum: 1, count: 1 }])),
+      getBucketDataBatch: async function* (_checkpoint: unknown, buckets: { bucket: string }[]) {
+        yield {
+          chunkData: {
+            bucket: buckets[0].bucket,
+            data: [{ op: 'PUT', op_id: '1', checksum: 1 }],
+            has_more: false,
+            after: '0',
+            next_after: '1'
+          },
+          targetOp: null
+        };
+        yield { hasMore: false };
+      }
+    } as Partial<SyncRulesBucketStorage>;
+
+    const serviceContext = mockServiceContext(storage);
+    const context: Context = {
+      logger,
+      service_context: serviceContext,
+      token_payload: new JwtPayload({
+        exp: Date.now() / 1000 + 10_000,
+        iat: Date.now() / 1000 - 10_000,
+        sub: 'test-user'
+      })
+    };
+    const request: BasicRouterRequest = {
+      headers: {},
+      hostname: '',
+      protocol: 'http'
+    };
+
+    const response = (await syncStreamed.handler({
+      context,
+      params: { streams: { subscriptions: [{ stream: 'stream', parameters: null, override_priority: null }] } },
+      request
+    })) as RouterResponse;
+    const stream = response.data as Readable;
+
+    const firstChunk = await new Promise<Buffer>((resolve, reject) => {
+      stream.once('data', (chunk: Buffer) => resolve(chunk));
+      stream.once('error', reject);
+    });
+
+    stream.destroy();
+    await response.afterSend?.({ clientClosed: true });
+
+    const lines = firstChunk
+      .toString('utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toHaveProperty('checkpoint');
+    expect(lines[1]).toHaveProperty('data');
+    expect(lines[2]).toHaveProperty('checkpoint_complete');
+  });
 });
 
 export async function drainWithTimeout(readable: Readable, ms = 2_000) {
