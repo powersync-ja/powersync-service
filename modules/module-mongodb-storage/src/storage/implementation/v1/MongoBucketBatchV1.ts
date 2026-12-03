@@ -38,6 +38,10 @@ export class MongoBucketBatchV1 extends MongoBucketBatch {
     super(options);
     this.persisted_op = options.keepaliveOp ?? null;
     this.store = new SourceRecordStoreV1(this.db, this.replicationStreamId);
+
+    if (options.rust?.force) {
+      throw new ServiceError(ErrorCode.PSYNC_S1006, 'Rust evaluation is not supported with storage versions 1 and 2.');
+    }
   }
 
   protected override getTableEvents(table: storage.SourceTable): { event: HydratedEventDescriptor }[] {

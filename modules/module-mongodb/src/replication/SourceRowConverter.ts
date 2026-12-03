@@ -1,4 +1,5 @@
 import { mongo } from '@powersync/lib-service-mongodb';
+import { ReplicaId } from '@powersync/service-core';
 import { applyRowContext, CompatibilityContext, CompatibilityOption, SqliteRow } from '@powersync/service-sync-rules';
 import { bufferToSqlite, DateRenderMode, getDateRenderMode, parseDocumentId } from './bufferToSqlite.js';
 import { constructAfterRecord } from './MongoRelation.js';
@@ -10,7 +11,10 @@ export interface SourceRowConverter {
    *
    * The returned replicaId is the plain parsed bson _id value, to preserve the source id as-is.
    */
-  rawToSqliteRow(source: Buffer): { row: SqliteRow; replicaId: any };
+  rawToSqliteRow(source: Buffer): { row: SqliteRow; replicaId: ReplicaId };
+
+  /** Parse the replica id from a buffer, without decoding the rest if possible. */
+  rawToReplica(source: Buffer): ReplicaId;
 
   /**
    * Convert a document, as received from MongoDB query or change stream, to
@@ -38,6 +42,12 @@ export class LegacySourceRowConverter implements SourceRowConverter {
     return { row, replicaId };
   }
 
+  rawToReplica(source: Buffer) {
+    const parsed = mongo.BSON.deserialize(source, { useBigInt64: true });
+    const replicaId = parsed._id;
+    return replicaId;
+  }
+
   documentToSqliteRow(document: mongo.Document): SqliteRow {
     const input = constructAfterRecord(document);
     return applyRowContext<never>(input, this.compatibilityContext);
@@ -57,6 +67,10 @@ export class DirectSourceRowConverter implements SourceRowConverter {
     const row = bufferToSqlite(source, this.dateRenderMode, this.fixedBooleansInJson);
     const replicaId = parseDocumentId(source).id;
     return { row, replicaId };
+  }
+
+  rawToReplica(source: Buffer) {
+    return parseDocumentId(source).id;
   }
 
   documentToSqliteRow(document: mongo.Document): SqliteRow {

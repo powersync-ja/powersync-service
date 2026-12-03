@@ -1,4 +1,4 @@
-import { ToastableSqliteRow } from '@powersync/service-sync-rules';
+import { RustError, RustParameter, RustRow, ToastableSqliteRow } from '@powersync/service-sync-rules';
 import * as bson from 'bson';
 
 import { storage } from '@powersync/service-core';
@@ -21,6 +21,13 @@ export class OperationBatch {
   batch: RecordOperation[] = [];
   readonly customWriteCheckpoints: storage.CustomWriteCheckpointOptions[] = [];
   currentSize: number = 0;
+
+  /**
+   * Pending evaluation of undecoded rows in this batch, started when the batch is captured for a flush.
+   *
+   * Once resolved, all undecoded operations in this batch have {@link RecordOperation.rustResult} set.
+   */
+  rustEvaluation: Promise<void> | null = null;
 
   constructor(private readonly limits: ReplicationBatchLimits = DEFAULT_REPLICATION_BATCH_LIMITS) {}
 
@@ -83,6 +90,13 @@ export class OperationBatch {
   }
 }
 
+/** Outputs of evaluating an undecoded source row in Rust. */
+export interface RustEvaluationResult {
+  readonly rows: readonly RustRow[];
+  readonly parameters: readonly RustParameter[];
+  readonly errors: readonly RustError[];
+}
+
 export class RecordOperation {
   public readonly afterId: storage.ReplicaId | null;
   public readonly beforeId: storage.ReplicaId;
@@ -90,7 +104,15 @@ export class RecordOperation {
   public readonly internalAfterKey: string | null;
   public readonly estimatedSize: number;
 
-  constructor(public readonly record: storage.SaveOptions) {
+  /**
+   * For undecoded rows, the result of evaluating the row in Rust.
+   *
+   * This is set by `MongoRustEvaluator.evaluate` before the operation is prepared. Operations moved into a resume
+   * batch keep their results, so they're only evaluated once.
+   */
+  public rustResult: RustEvaluationResult | null = null;
+
+  constructor(public readonly record: storage.SaveOptions | storage.SaveUndecodedOptions) {
     const afterId = record.afterReplicaId ?? null;
     const beforeId = record.beforeReplicaId ?? record.afterReplicaId;
     this.afterId = afterId;
@@ -98,7 +120,15 @@ export class RecordOperation {
     this.internalBeforeKey = cacheKey(mongoTableId(record.sourceTable.id), beforeId);
     this.internalAfterKey = afterId ? cacheKey(mongoTableId(record.sourceTable.id), afterId) : null;
 
-    this.estimatedSize = estimateRowSize(record.before) + estimateRowSize(record.after);
+    const after = record.after;
+    this.estimatedSize =
+      estimateRowSize(record.before) + (after instanceof Uint8Array ? 12 + after.byteLength : estimateRowSize(after));
+  }
+
+  /** The raw BSON document for undecoded inserts and updates, or null for decoded rows and deletes. */
+  get undecodedAfter(): Uint8Array | null {
+    const after = this.record.after;
+    return after instanceof Uint8Array ? after : null;
   }
 }
 

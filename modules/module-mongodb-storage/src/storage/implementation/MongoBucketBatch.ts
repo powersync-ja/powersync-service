@@ -1,8 +1,12 @@
 import { mongo } from '@powersync/lib-service-mongodb';
 import {
+  EvaluatedParameters,
+  EvaluatedRow,
   EventDefinitionId,
   HydratedEventDescriptor,
   HydratedSyncConfig,
+  RustParameter,
+  RustRow,
   SqliteRow,
   SqliteValue
 } from '@powersync/service-sync-rules';
@@ -42,10 +46,18 @@ import { MongoParsedSyncConfigSet } from './MongoParsedSyncConfigSet.js';
 import { REPLICATION_WRITE_OPTIONS } from './MongoReplicationOptions.js';
 import { MongoSyncRulesLock } from './MongoSyncRulesLock.js';
 import { MongoWriteBatch } from './MongoWriteBatch.js';
-import { OperationBatch, RecordOperation } from './OperationBatch.js';
+import { OperationBatch, RecordOperation, RustEvaluationResult } from './OperationBatch.js';
 import { ReplicationBatchLimits } from './ReplicationBatchLimits.js';
+import type { RustEvaluatorOptions } from './v3/MongoRustEvaluator.js';
 import { ObjectStorage } from './v3/object-storage/ObjectStorage.js';
 import { createObjectStorageUsageWriterId } from './v3/object-storage/ObjectStorageUsage.js';
+
+/** Row and parameter outputs obtained by evaluating a source document against the Sync Config. */
+interface EvaluatedSourceRow {
+  // these fields are undefined when a source table doesn't sync rows or parameters
+  rows?: readonly (EvaluatedRow | RustRow)[];
+  parameters?: readonly (EvaluatedParameters | RustParameter)[];
+}
 
 export interface MongoBucketBatchOptions {
   batchLimits: ReplicationBatchLimits;
@@ -87,6 +99,9 @@ export interface MongoBucketBatchOptions {
 
   objectStorage?: ObjectStorage;
   inlineThresholdBytes?: number;
+
+  /** When set, evaluate rows with the Rust addon. */
+  rust?: RustEvaluatorOptions | null;
 }
 
 export abstract class MongoBucketBatch
@@ -276,13 +291,19 @@ export abstract class MongoBucketBatch
     onRecordUnavailable: BucketStorageMarkRecordUnavailable | undefined
   ) {
     const record = operation.record;
+    // Undecoded rows (raw BSON) are evaluated in Rust instead of JS, before this method is called.
+    const decoded = operation.undecodedAfter == null ? (record as storage.SaveOptions) : null;
     const beforeId = operation.beforeId;
     const afterId = operation.afterId;
-    let after = record.after;
+    let after = decoded?.after;
     const sourceTable = record.sourceTable;
     // Effective per-record flag: store current_data only if both the batch (source-level,
     // e.g. Postgres) and the table (e.g. non-FULL replica identity) require it.
     const storeCurrentData = this.storeCurrentData && sourceTable.storeCurrentData;
+    if (decoded == null && storeCurrentData) {
+      // We'd need to decode rows to store them. Sources passing undecoded rows always send complete rows.
+      throw new ReplicationAssertionError('Undecoded rows are not supported for sources requiring current data');
+    }
 
     let existing_buckets: LoadedSourceRecord['buckets'] = [];
     let new_buckets: LoadedSourceRecord['buckets'] = [];
@@ -319,7 +340,7 @@ export abstract class MongoBucketBatch
           after = storage.mergeToast<SqliteValue>(after!, data);
         }
       }
-      if (!isCompleteRow(storeCurrentData, after!)) {
+      if (decoded != null && !isCompleteRow(storeCurrentData, after!)) {
         if (onRecordUnavailable != null) {
           // This will trigger a "resnapshot" of the record.
           // This is not relevant if storeCurrentData is false, since we'll get the full row
@@ -329,11 +350,11 @@ export abstract class MongoBucketBatch
           // fails. Its source position has not advanced, so WAL replay must
           // request repair again rather than treating mere record existence as
           // proof that the missing TOAST values have been recovered.
-          onRecordUnavailable(record);
+          onRecordUnavailable(decoded as storage.SaveUpdate);
         } else if (result == null) {
           // Log to help with debugging if there was a consistency issue
           this.logger.warn(
-            `Cannot find previous record for update on ${record.sourceTable.qualifiedName}: ${beforeId} / ${record.before?.id}`
+            `Cannot find previous record for update on ${record.sourceTable.qualifiedName}: ${beforeId} / ${decoded.before?.id}`
           );
         }
       }
@@ -378,7 +399,7 @@ export abstract class MongoBucketBatch
         afterData = new bson.Binary(bson.serialize(after!));
 
         container.reporter.captureMessage(
-          `Data too big on ${record.sourceTable.qualifiedName}.${record.after?.id}: ${e.message}`,
+          `Data too big on ${record.sourceTable.qualifiedName}.${decoded?.after?.id}: ${e.message}`,
           {
             level: errors.ErrorSeverity.WARNING,
             metadata: {
@@ -425,75 +446,40 @@ export abstract class MongoBucketBatch
     // However, it will be valid by the end of the transaction.
     //
     // In this case, we don't save the op, but we do save the current data.
-    if (afterId && after && utils.isCompleteRow(storeCurrentData, after)) {
-      // Insert or update
-      if (sourceTable.syncData) {
-        const { results, errors: syncErrors } = this.sync_rules.evaluateRowWithErrors({
-          record: after,
-          sourceTable: sourceTable.ref,
-          bucketDataSources: sourceTable.bucketDataSources
-        });
-        const evaluated = results;
+    let evaluated: EvaluatedSourceRow | null = null;
+    if (afterId) {
+      if (operation.rustResult != null) {
+        evaluated = this.useRustResult(sourceTable, operation, operation.rustResult);
+      } else if (decoded == null) {
+        throw new ReplicationAssertionError('Undecoded row has not been evaluated in Rust');
+      } else if (after && utils.isCompleteRow(storeCurrentData, after)) {
+        evaluated = this.evaluateSourceRow(sourceTable, decoded, after);
+      }
+    }
 
-        for (let error of syncErrors) {
-          container.reporter.captureMessage(
-            `Failed to evaluate data query on ${record.sourceTable.qualifiedName}.${record.after?.id}: ${error.error}`,
-            {
-              level: errors.ErrorSeverity.WARNING,
-              metadata: {
-                replication_slot: this.replicationStreamName,
-                table: record.sourceTable.qualifiedName
-              }
-            }
-          );
-          this.logger.error(
-            `Failed to evaluate data query on ${record.sourceTable.qualifiedName}.${record.after?.id}: ${error.error}`
-          );
-        }
+    if (evaluated != null) {
+      const { rows, parameters } = evaluated;
 
-        // Save new one
+      if (rows != null) {
         batch.saveBucketData({
           op_seq: opSeq,
           sourceKey: afterId,
-          evaluated,
+          evaluated: rows,
           table: sourceTable,
           before_buckets: existing_buckets
         });
-        new_buckets = this.sourceRecordStore.mapEvaluatedBuckets(evaluated);
+        new_buckets = this.sourceRecordStore.mapEvaluatedBuckets(rows);
       }
 
-      if (sourceTable.syncParameters) {
-        // Parameters
-        const { results: paramEvaluated, errors: paramErrors } = this.sync_rules.evaluateParameterRowWithErrors(
-          sourceTable.ref,
-          after,
-          { parameterLookupSources: sourceTable.parameterLookupSources }
-        );
-
-        for (let error of paramErrors) {
-          container.reporter.captureMessage(
-            `Failed to evaluate parameter query on ${record.sourceTable.qualifiedName}.${record.after?.id}: ${error.error}`,
-            {
-              level: errors.ErrorSeverity.WARNING,
-              metadata: {
-                replication_slot: this.replicationStreamName,
-                table: record.sourceTable.qualifiedName
-              }
-            }
-          );
-          this.logger.error(
-            `Failed to evaluate parameter query on ${record.sourceTable.qualifiedName}.${after.id}: ${error.error}`
-          );
-        }
-
+      if (parameters != null) {
         batch.saveParameterData({
           op_seq: opSeq,
           sourceKey: afterId,
           sourceTable,
-          evaluated: paramEvaluated,
+          evaluated: parameters,
           existing_lookups
         });
-        new_lookups = this.sourceRecordStore.mapParameterLookups(paramEvaluated);
+        new_lookups = this.sourceRecordStore.mapParameterLookups(parameters);
       }
     }
 
@@ -527,6 +513,82 @@ export abstract class MongoBucketBatch
       batch.softDeleteCurrentData(sourceTableId, beforeId, opSeq.next());
     }
     return result;
+  }
+
+  /** Evaluates a source row on the current sync config in JavaScript, logging errors. */
+  private evaluateSourceRow(
+    sourceTable: storage.SourceTable,
+    record: storage.SaveOptions,
+    after: SqliteRow
+  ): EvaluatedSourceRow {
+    let rows: EvaluatedRow[] | undefined = undefined;
+    let parameters: EvaluatedParameters[] | undefined = undefined;
+
+    if (sourceTable.syncData) {
+      const { results, errors: syncErrors } = this.sync_rules.evaluateRowWithErrors({
+        record: after,
+        sourceTable: sourceTable.ref,
+        bucketDataSources: sourceTable.bucketDataSources
+      });
+      rows = results;
+
+      for (let error of syncErrors) {
+        this.reportEvaluationError(sourceTable, 'evaluate data query', record.after?.id, error.error);
+      }
+    }
+
+    if (sourceTable.syncParameters) {
+      // Parameters
+      const { results: paramEvaluated, errors: paramErrors } = this.sync_rules.evaluateParameterRowWithErrors(
+        sourceTable.ref,
+        after,
+        { parameterLookupSources: sourceTable.parameterLookupSources }
+      );
+      parameters = paramEvaluated;
+
+      for (let error of paramErrors) {
+        this.reportEvaluationError(sourceTable, 'evaluate parameter query', after.id, error.error);
+      }
+    }
+
+    return { rows, parameters };
+  }
+
+  /** Uses outputs of evaluating an undecoded source row in Rust, logging errors. */
+  private useRustResult(
+    sourceTable: storage.SourceTable,
+    operation: RecordOperation,
+    result: RustEvaluationResult
+  ): EvaluatedSourceRow {
+    for (const error of result.errors) {
+      let action: string;
+      if (error.element == null) {
+        action = 'decode source row';
+      } else if (Array.isArray(error.element)) {
+        action = 'evaluate data query';
+      } else {
+        action = 'evaluate parameter query';
+      }
+
+      this.reportEvaluationError(sourceTable, action, operation.afterId, error.message);
+    }
+
+    return {
+      rows: sourceTable.syncData ? result.rows : undefined,
+      parameters: sourceTable.syncParameters ? result.parameters : undefined
+    };
+  }
+
+  private reportEvaluationError(sourceTable: storage.SourceTable, action: string, rowId: unknown, error: string) {
+    const message = `Failed to ${action} on ${sourceTable.qualifiedName}.${rowId}: ${error}`;
+    container.reporter.captureMessage(message, {
+      level: errors.ErrorSeverity.WARNING,
+      metadata: {
+        replication_slot: this.replicationStreamName,
+        table: sourceTable.qualifiedName
+      }
+    });
+    this.logger.error(message);
   }
 
   protected async fence(session = this.session, projection?: mongo.Document) {
@@ -662,7 +724,39 @@ export abstract class MongoBucketBatch
   abstract save(record: storage.SaveOptions): Promise<storage.FlushedResult | null>;
 
   /** Buffer one complete input event synchronously, including its custom checkpoints. */
-  protected bufferRecord(record: storage.SaveOptions): boolean {
+  protected bufferRecord(record: storage.SaveOptions | storage.SaveUndecodedOptions): boolean {
+    const { sourceTable, tag } = record;
+    // Is this an undecoded source row?
+    if (record.after instanceof Uint8Array) {
+      if (sourceTable.syncEvent) {
+        throw new ServiceError(
+          ErrorCode.PSYNC_S1006,
+          `Table ${sourceTable.qualifiedName} is used in events, which are not supported with Rust evaluation yet.`
+        );
+      }
+      if ((sourceTable.syncData || sourceTable.syncParameters) && sourceTable.rustSourceTable == null) {
+        throw new ServiceError(
+          ErrorCode.PSYNC_S1006,
+          `A legacy bucket definition on ${sourceTable.qualifiedName} is not supported by Rust evaluation.`
+        );
+      }
+    } else {
+      this.emitReplicationEvents(record as storage.SaveOptions);
+    }
+
+    // Event-only tables can still buffer custom checkpoints. Only data/parameter
+    // rows need source-record lookup and evaluation, but both kinds of input can flush.
+    if (sourceTable.syncData || sourceTable.syncParameters) {
+      this.logger.debug(`Saving ${tag}:${record.beforeReplicaId}/${record.afterReplicaId}`);
+
+      this.batch ??= new OperationBatch(this.options.batchLimits);
+      this.batch.push(new RecordOperation(record));
+    }
+
+    return this.batch?.shouldFlush() ?? false;
+  }
+
+  private emitReplicationEvents(record: storage.SaveOptions) {
     const { after, before, sourceTable, tag } = record;
     const storeCurrentData = this.storeCurrentData && sourceTable.storeCurrentData;
     // V3 source tables own disjoint event-definition ids for each physical table. Multiple
@@ -686,17 +780,6 @@ export abstract class MongoBucketBatch
         );
       }
     }
-
-    // Event-only tables can still buffer custom checkpoints. Only data/parameter
-    // rows need source-record lookup and evaluation, but both kinds of input can flush.
-    if (sourceTable.syncData || sourceTable.syncParameters) {
-      this.logger.debug(`Saving ${record.tag}:${record.before?.id}/${record.after?.id}`);
-
-      this.batch ??= new OperationBatch(this.options.batchLimits);
-      this.batch.push(new RecordOperation(record));
-    }
-
-    return this.batch?.shouldFlush() ?? false;
   }
 
   protected abstract automaticFlush(): Promise<storage.FlushedResult | null>;

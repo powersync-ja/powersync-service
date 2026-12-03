@@ -65,7 +65,22 @@ export class BatchOperationBuffer {
     const dchecksum = BigInt(utils.hashDelete(subkey));
 
     for (const evaluated of options.evaluated) {
-      const definitionId = this.definitions.getBucketDefinitionId(evaluated.source);
+      let recordData: string;
+      let checksum: number;
+      let source: BucketDataSource;
+
+      if ('scope' in evaluated) {
+        // Evaluated in Rust, we don't need to compute the checksum here.
+        recordData = evaluated.row;
+        checksum = evaluated.checksum;
+        source = evaluated.scope.source;
+      } else {
+        recordData = JSONBig.stringify(evaluated.data);
+        checksum = utils.hashData(evaluated.table, evaluated.id, recordData);
+        source = evaluated.source;
+      }
+
+      const definitionId = this.definitions.getBucketDefinitionId(source);
       const key = currentBucketKey({
         definitionId: definitionId,
         bucket: evaluated.bucket,
@@ -73,8 +88,6 @@ export class BatchOperationBuffer {
         id: evaluated.id
       });
 
-      const recordData = JSONBig.stringify(evaluated.data);
-      const checksum = utils.hashData(evaluated.table, evaluated.id, recordData);
       if (recordData.length > MAX_ROW_SIZE) {
         const message = `Row ${key} too large: ${recordData.length} bytes. Removing.`;
         this.logger.error(message);

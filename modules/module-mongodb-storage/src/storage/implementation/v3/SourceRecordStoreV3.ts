@@ -2,7 +2,7 @@ import * as lib_mongo from '@powersync/lib-service-mongodb';
 import { mongo } from '@powersync/lib-service-mongodb';
 import { Logger } from '@powersync/lib-services-framework';
 import { BucketDefinitionMapping, storage } from '@powersync/service-core';
-import { EvaluatedParameters, EvaluatedRow } from '@powersync/service-sync-rules';
+import { EvaluatedParameters, EvaluatedRow, RustParameter, RustRow } from '@powersync/service-sync-rules';
 import * as bson from 'bson';
 import { retryOnMongoMaxTimeMSExpired } from '../../../utils/util.js';
 import { REPLICATION_READ_OPTIONS, REPLICATION_WRITE_OPTIONS } from '../MongoReplicationOptions.js';
@@ -29,20 +29,30 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
     private readonly mapping: BucketDefinitionMapping
   ) {}
 
-  mapEvaluatedBuckets(evaluated: EvaluatedRow[]): LoadedSourceRecord['buckets'] {
+  mapEvaluatedBuckets(evaluated: (EvaluatedRow | RustRow)[]): LoadedSourceRecord['buckets'] {
     return evaluated.map((entry) => ({
-      definitionId: this.mapping.bucketSourceId(entry.source),
+      definitionId: this.mapping.bucketSourceId('scope' in entry ? entry.scope.source : entry.source),
       bucket: entry.bucket,
       table: entry.table,
       id: entry.id
     }));
   }
 
-  mapParameterLookups(paramEvaluated: EvaluatedParameters[]): LoadedSourceRecord['lookups'] {
-    return paramEvaluated.map((entry) => ({
-      indexId: this.mapping.parameterLookupId(entry.lookup.source),
-      lookup: serializeParameterLookup(entry.lookup)
-    }));
+  mapParameterLookups(paramEvaluated: (EvaluatedParameters | RustParameter)[]): LoadedSourceRecord['lookups'] {
+    return paramEvaluated.map((entry) => {
+      if ('inputs' in entry) {
+        // Evaluated in Rust, which serializes inputs in the same format as serializeParameterLookup.
+        return {
+          indexId: this.mapping.parameterLookupId(entry.scope.source),
+          lookup: new bson.Binary(entry.inputs)
+        };
+      }
+
+      return {
+        indexId: this.mapping.parameterLookupId(entry.lookup.source),
+        lookup: serializeParameterLookup(entry.lookup)
+      };
+    });
   }
 
   private createLoadedDocument(

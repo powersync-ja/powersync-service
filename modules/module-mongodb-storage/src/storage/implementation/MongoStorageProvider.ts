@@ -92,7 +92,8 @@ export class MongoStorageProvider implements storage.StorageProvider {
       supportsMultipleSyncConfigs: resolvedConfig.connections?.[0]?.type == lib_mongo.MONGO_CONNECTION_TYPE,
 
       objectStorage,
-      inlineThresholdBytes: decodedConfig.object_storage?.inline_threshold_bytes
+      inlineThresholdBytes: decodedConfig.object_storage?.inline_threshold_bytes,
+      rustEvaluation: decodedConfig.rust_evaluation
     });
 
     // Storage factory for reports

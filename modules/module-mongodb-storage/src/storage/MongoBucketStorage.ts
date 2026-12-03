@@ -27,7 +27,8 @@ import { ObjectId } from 'bson';
 import {
   DEFAULT_CLEAR_BATCH_THROTTLE_RATE,
   MongoReplicationBatchSize,
-  normalizeChunkCompactionConcurrency
+  normalizeChunkCompactionConcurrency,
+  RustEvaluationPreference
 } from '../types/types.js';
 import { createCollectionSizeReader } from '../utils/collection-sizes.js';
 import { generateReplicationStreamName } from '../utils/util.js';
@@ -69,6 +70,8 @@ export interface MongoBucketStorageOptions {
   checksumCacheTtlMs?: number;
   clearBatchThrottleRate?: number;
   defaultStorageVersion?: number;
+  /** Whether to evaluate source rows with the Rust addon. Defaults to `disable`. */
+  rustEvaluation?: RustEvaluationPreference;
   /**
    * Reuse a compatible active replication stream by appending a new sync config.
    *
@@ -165,7 +168,8 @@ export class MongoBucketStorage extends storage.BucketStorageFactory {
         storageConfig,
         objectStorage: this.options.objectStorage,
         inlineThresholdBytes: this.options.inlineThresholdBytes,
-        clearBatchThrottleRate: this.options.clearBatchThrottleRate ?? DEFAULT_CLEAR_BATCH_THROTTLE_RATE
+        clearBatchThrottleRate: this.options.clearBatchThrottleRate ?? DEFAULT_CLEAR_BATCH_THROTTLE_RATE,
+        rustEvaluation: this.options.rustEvaluation
       }
     );
     if (!options?.skipLifecycleHooks) {

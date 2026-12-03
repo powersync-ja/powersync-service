@@ -493,6 +493,8 @@ export class MongoSnapshotter {
     const totalEstimatedCount =
       filter != null && previousEstimate >= 0 ? previousEstimate : await this.estimatedCountNumber(table, filter);
     let at = table.snapshotStatus?.replicatedCount ?? 0;
+    // When supported by the storage batch, pass raw BSON instead of decoding rows here.
+    const saveBson = batch.prepareUndecodedSave?.('bson');
     const collection = this.client.db(table.schema).collection(table.name);
     await using query = new ChunkedSnapshotQuery({
       collection,
@@ -551,8 +553,18 @@ export class MongoSnapshotter {
         // Pre-fetch next batch, so that we can read and write concurrently
         nextChunkPromise = query.nextChunk();
         for (const buffer of docBatch) {
+          // These auto-flush when the batch reaches its size limit
+          if (saveBson != null) {
+            await saveBson({
+              tag: SaveOperationTag.INSERT,
+              sourceTable: table,
+              after: buffer,
+              afterReplicaId: this.sourceRowConverter.rawToReplica(buffer)
+            });
+            continue;
+          }
+
           const { row, replicaId } = this.sourceRowConverter.rawToSqliteRow(buffer);
-          // This auto-flushes when the batch reaches its size limit
           await batch.save({
             tag: SaveOperationTag.INSERT,
             sourceTable: table,

@@ -48,6 +48,20 @@ export type MongoStorageReadPreference = t.Encoded<typeof MongoStorageReadPrefer
 export const MongoReplicationBatchSize = service_types.enumLiteral('small', 'medium', 'large');
 export type MongoReplicationBatchSize = t.Encoded<typeof MongoReplicationBatchSize>;
 
+/**
+ * Whether to process source rows with a Rust implementation of Sync Streams instead of in JavaScript.
+ *
+ *  - `disable`: Always use the JavaScript evaluator.
+ *  - `force`: Evaluate all rows with Rust, throwing if that is not possible (e.g. because the addon isn't loaded,
+ *    legacy Sync Rules are deployed, or the source module doesn't emit undecoded BSON buffers).
+ *
+ * We may add a default hybrid mode opting in to Rust where supported in the future. For now, we either don't use Rust
+ * or fail loudly if it's unsupported.
+ */
+export const RustEvaluationPreference = service_types.enumLiteral('disable', 'force');
+
+export type RustEvaluationPreference = t.Encoded<typeof RustEvaluationPreference>;
+
 export const MongoStorageConfig = service_types.configFile.BaseStorageConfig.and(lib_mongo.BaseMongoConfig).and(
   t.object({
     /**
@@ -81,7 +95,9 @@ export const MongoStorageConfig = service_types.configFile.BaseStorageConfig.and
     /** Larger batches improve throughput at the cost of retained memory. Default: medium. */
     replication_batch_size: MongoReplicationBatchSize.optional(),
 
-    object_storage: S3ObjectStorageConfig.optional()
+    object_storage: S3ObjectStorageConfig.optional(),
+
+    rust_evaluation: RustEvaluationPreference.optional()
   })
 );
 

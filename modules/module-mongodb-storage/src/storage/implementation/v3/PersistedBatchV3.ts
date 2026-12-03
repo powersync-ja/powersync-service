@@ -1,7 +1,12 @@
 import { mongo } from '@powersync/lib-service-mongodb';
 import { ReplicationAssertionError } from '@powersync/lib-services-framework';
 import { BucketDefinitionMapping, InternalOpId, storage } from '@powersync/service-core';
-import { BucketDefinitionId } from '@powersync/service-sync-rules';
+import {
+  BucketDefinitionId,
+  ParameterIndexLookupCreator,
+  SqliteJsonValue,
+  SqliteRow
+} from '@powersync/service-sync-rules';
 import * as bson from 'bson';
 import { mongoTableId } from '../../../utils/util.js';
 import { BatchOperationBuffer } from '../common/BatchOperationBuffer.js';
@@ -213,8 +218,21 @@ export class PersistedBatchV3 implements PersistedBatch, PreparedPublication {
     }
 
     for (let result of evaluated) {
-      const sourceDefinitionId = this.mapping.parameterLookupId(result.lookup.source);
-      const binLookup = serializeParameterLookup(result.lookup);
+      let source: ParameterIndexLookupCreator;
+      let binLookup: bson.Binary;
+      let outputParameters: SqliteRow<SqliteJsonValue>[];
+
+      if ('inputs' in result) {
+        source = result.scope.source;
+        binLookup = new bson.Binary(result.inputs);
+        outputParameters = result.outputs;
+      } else {
+        source = result.lookup.source;
+        binLookup = serializeParameterLookup(result.lookup);
+        outputParameters = result.bucketParameters;
+      }
+
+      const sourceDefinitionId = this.mapping.parameterLookupId(source);
       remaining_lookups.delete(`${sourceDefinitionId}.${binLookup.toString('base64')}`);
 
       const op_id = data.op_seq.next();
@@ -226,7 +244,7 @@ export class PersistedBatchV3 implements PersistedBatch, PreparedPublication {
           k: sourceKey
         },
         lookup: binLookup,
-        bucket_parameters: result.bucketParameters
+        bucket_parameters: outputParameters
       };
       this.operations.bucketParameters.push({
         ...values,

@@ -28,7 +28,7 @@ import { HydratedSyncConfig, ParameterLookupRows, ScopedParameterLookup } from '
 import * as bson from 'bson';
 import { LRUCache } from 'lru-cache';
 import * as timers from 'timers/promises';
-import { DEFAULT_CLEAR_BATCH_THROTTLE_RATE } from '../../types/types.js';
+import { DEFAULT_CLEAR_BATCH_THROTTLE_RATE, RustEvaluationPreference } from '../../types/types.js';
 import { MongoBucketStorage } from '../MongoBucketStorage.js';
 import {
   MongoGetCheckpointChangesOptions,
@@ -55,6 +55,7 @@ export interface MongoSyncBucketStorageOptions {
   storageConfig: StorageConfig;
   objectStorage?: ObjectStorage;
   inlineThresholdBytes?: number;
+  rustEvaluation?: RustEvaluationPreference;
 }
 
 /**

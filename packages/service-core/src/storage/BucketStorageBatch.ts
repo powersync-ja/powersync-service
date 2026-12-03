@@ -49,6 +49,18 @@ export interface BucketStorageBatch extends ObserverClient<BucketBatchStorageLis
   save(record: SaveOptions): Promise<FlushedResult | null>;
 
   /**
+   * Returns a function implementing {@link BucketStorageBatch.save} for undecoded inputs.
+   *
+   * While `save` processes rows as decoded SQLite values, some batch implementations can decode and evaluate in one
+   * step without the intermediate {@link SqliteRow} format. This is the case for MongoDB bucket storage with an option
+   * enabling a Sync Stream evaluator written in Rust.
+   *
+   * @param format A tag describing the bytes passed to the returned function, e.g. `'bson'`. If the storage
+   * implementation doesn't understand the format, it returns undefined.
+   */
+  prepareUndecodedSave?(format: unknown): ProcessUndecodedDocument | undefined;
+
+  /**
    * Replicate a truncate operation by removing all currently replicated rows
    * for the specified source tables.
    */
@@ -182,6 +194,8 @@ export interface BucketStorageBatch extends ObserverClient<BucketBatchStorageLis
   addCustomWriteCheckpoint(checkpoint: BatchedCustomWriteCheckpointOptions): void;
 }
 
+export type ProcessUndecodedDocument = (save: SaveUndecodedOptions) => Promise<FlushedResult | null>;
+
 /**
  * Replica id uniquely identifying a row on the source database.
  *
@@ -251,6 +265,18 @@ export interface SaveDelete {
   beforeReplicaId: ReplicaId;
   after?: undefined;
   afterReplicaId?: undefined;
+}
+
+export type SaveUndecodedOptions = SaveUndecodedInsertOrUpdate | SaveDelete;
+
+export interface SaveUndecodedInsertOrUpdate {
+  tag: SaveOperationTag.INSERT | SaveOperationTag.UPDATE;
+  sourceTable: SourceTable;
+  before?: undefined;
+  beforeReplicaId?: undefined;
+  after: Uint8Array;
+  afterReplicaId: ReplicaId;
+  // Note that we currently don't support TOAST values in undecoded writes
 }
 
 export interface CheckpointResult {
