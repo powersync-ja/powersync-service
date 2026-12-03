@@ -309,10 +309,12 @@ bucket_definitions:
     await pool.query(`ALTER TABLE test_full_pk REPLICA IDENTITY FULL`);
 
     await context.updateSyncRules(`
-bucket_definitions:
-  global:
-    data:
-      - SELECT id, description, value FROM test_full_pk
+streams:
+  stream:
+    query: SELECT id, description, value FROM test_full_pk
+
+config:
+  edition: 3
 `);
     await context.initializeReplication();
 
@@ -331,10 +333,12 @@ bucket_definitions:
     await pool.query(`ALTER TABLE test_full_nopk REPLICA IDENTITY FULL`);
 
     await context.updateSyncRules(`
-bucket_definitions:
-  global:
-    data:
-      - SELECT id, description, value FROM test_full_nopk
+streams:
+  stream:
+    query: SELECT id, description, value FROM test_full_nopk
+
+config:
+  edition: 3
 `);
     await context.initializeReplication();
 
@@ -359,10 +363,12 @@ bucket_definitions:
     await pool.query(`INSERT INTO test_full_add_col (name, n) SELECT 'name ' || g, g FROM generate_series(1, 100) g`);
 
     await context.updateSyncRules(`
-bucket_definitions:
-  global:
-    data:
-      - SELECT id, name, n FROM test_full_add_col
+streams:
+  stream:
+    query: SELECT id, name, n FROM test_full_add_col
+
+config:
+  edition: 3
 `);
     await context.initializeReplication();
 
@@ -375,7 +381,7 @@ bucket_definitions:
       await pool.query(`UPDATE test_full_add_col SET n = n + 1 WHERE name = 'name 1' RETURNING id`)
     );
 
-    const data = await context.getBucketData('global[]');
+    const data = await context.getBucketData('stream|0[]');
     const updated = data.findLast((op) => op.object_id === id);
     expect(updated).toMatchObject(putOp('test_full_add_col', { id, name: 'name 1', n: 2n }));
 
@@ -396,10 +402,12 @@ bucket_definitions:
     await pool.query(`ALTER TABLE test_full_single_put REPLICA IDENTITY FULL`);
 
     await context.updateSyncRules(`
-bucket_definitions:
-  global:
-    data:
-      - SELECT id, description, counter FROM test_full_single_put
+streams:
+  stream:
+    query: SELECT id, description, counter FROM test_full_single_put
+
+config:
+  edition: 3
 `);
     await context.initializeReplication();
 
@@ -410,12 +418,69 @@ bucket_definitions:
       `UPDATE test_full_single_put SET description = 'updated', counter = counter + 1 WHERE id = '${id}'`
     );
 
-    const data = await context.getBucketData('global[]');
+    const data = await context.getBucketData('stream|0[]');
     // With all columns as replica id, the UPDATE re-keys the row and produces REMOVE+PUT.
     // With the primary key as replica id it is a single PUT.
     const opsForRow = data.filter((op) => op.object_id === id);
     expect(opsForRow).toHaveLength(2);
     expect(opsForRow.at(-1)).toMatchObject(putOp('test_full_single_put', { id, description: 'updated', counter: 1n }));
+  });
+
+  test('reverting REPLICA IDENTITY FULL->DEFAULT re-snapshots with primary key replica id', async () => {
+    // With replica_identity_full_use_primary_key, FULL and DEFAULT resolve to the same
+    // primary key replica id, so replicaIdColumns alone cannot detect the switch. The table
+    // must still re-snapshot: FULL sends complete rows and keeps no current_data copy, while
+    // DEFAULT omits unchanged TOASTed values that a partial UPDATE then cannot reconstruct.
+    await using context = await openContext({
+      walStreamOptions: { replicaIdentityFullUsePrimaryKey: true }
+    });
+    const { pool } = context;
+    await pool.query(
+      `CREATE TABLE test_full_revert (id uuid PRIMARY KEY DEFAULT uuid_generate_v4(), name TEXT, description TEXT)`
+    );
+    await pool.query(`ALTER TABLE test_full_revert REPLICA IDENTITY FULL`);
+
+    await context.updateSyncRules(`
+streams:
+  stream:
+    query: SELECT id, name, description FROM test_full_revert
+
+config:
+  edition: 3
+`);
+    await context.initializeReplication();
+    const initial = await resolvedTable(context, 'test_full_revert');
+    expect(initial?.replicaIdColumns.map((c) => c.name)).toStrictEqual(['id']);
+    expect(initial?.storeCurrentData).toBe(false);
+
+    // Must be > 8kb after compression to be stored out-of-line (TOASTed). Random hex does not compress.
+    const largeDescription = crypto.randomBytes(20_000).toString('hex');
+    const [{ id }] = pgwireRows(
+      await pool.query({
+        statement: `INSERT INTO test_full_revert(name, description) VALUES('test1', $1) RETURNING id`,
+        params: [{ type: 'varchar', value: largeDescription }]
+      })
+    );
+    let data = await context.getBucketData('stream|0[]');
+    expect(data.at(-1)).toMatchObject(putOp('test_full_revert', { id, name: 'test1', description: largeDescription }));
+
+    // pgoutput sends the new Relation message lazily, on the next DML rather than at ALTER time.
+    await pool.query(`ALTER TABLE test_full_revert REPLICA IDENTITY DEFAULT`);
+
+    // Update only `name`: under DEFAULT the unchanged TOASTed `description` is omitted from the WAL.
+    await pool.query(`UPDATE test_full_revert SET name = 'test2' WHERE id = '${id}'`);
+
+    data = await context.getBucketData('stream|0[]');
+    expect(data.findLast((op) => op.object_id === id)).toMatchObject(
+      putOp('test_full_revert', { id, name: 'test2', description: largeDescription })
+    );
+
+    // The replica id columns are unchanged, but the table must have been re-snapshotted so
+    // current_data is populated again for the now-partial rows.
+    const reverted = await resolvedTable(context, 'test_full_revert');
+    expect(reverted?.storeCurrentData).toBe(true);
+    expect(reverted?.snapshotComplete).toBe(true);
+    expect(reverted?.id).not.toEqual(initial?.id);
   });
 
   test('reverting REPLICA IDENTITY FULL->DEFAULT recovers an unchanged TOAST value', async () => {

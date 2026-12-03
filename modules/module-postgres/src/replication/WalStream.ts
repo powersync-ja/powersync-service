@@ -54,6 +54,7 @@ import {
   SimpleSnapshotQuery,
   SnapshotQuery
 } from './SnapshotQuery.js';
+import { postgresSourceTableReconciler } from './source-table-reconciler.js';
 import { computeWalBudgetReport, formatWalBudgetLine } from './wal-budget-utils.js';
 
 export interface WalStreamOptions {
@@ -882,7 +883,8 @@ WHERE  oid = $1::regclass`,
     }
     const result = await batch.resolveTables({
       connection_id: this.connection_id,
-      source: descriptor
+      source: descriptor,
+      reconcileSourceTables: postgresSourceTableReconciler
     });
     this.relationCache.updateAll(descriptor.objectId as number, result.tables);
 
@@ -1228,7 +1230,17 @@ WHERE  oid = $1::regclass`,
                 // cached: a primary key change must produce a new replica id so the table is
                 // re-snapshotted rather than silently keyed by stale columns.
                 const primaryKeyColumns = await getPrimaryKeyColumns(this.connections.pool, getRelId(msg), 'primary');
-                if (primaryKeyColumns.length > 0) {
+                // The catalog reflects the latest committed schema, which can be newer than this
+                // relation message if a primary key column was renamed while we were catching up.
+                // Only apply the catalog key when every column exists in the relation's own column
+                // list; otherwise keep the relation's replica identity columns so the table
+                // re-resolves (and re-snapshots) instead of keying rows by a name the tuples do
+                // not contain.
+                const relationColumns = new Map(msg.columns.map((column) => [column.name, column.typeOid]));
+                if (
+                  primaryKeyColumns.length > 0 &&
+                  primaryKeyColumns.every((column) => relationColumns.get(column.name) === Number(column.typeId))
+                ) {
                   descriptor.replicaIdColumns = primaryKeyColumns;
                 }
               }
