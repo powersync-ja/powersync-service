@@ -1,6 +1,6 @@
 import * as lib_mongo from '@powersync/lib-service-mongodb';
 import { mongo } from '@powersync/lib-service-mongodb';
-import { ServiceAssertionError } from '@powersync/lib-services-framework';
+import { ErrorCode, ServiceAssertionError, ServiceError } from '@powersync/lib-services-framework';
 import {
   CheckpointChanges,
   CompactInitialReplicationOptions,
@@ -94,6 +94,10 @@ export class MongoSyncBucketStorageV1 extends MongoSyncBucketStorage {
   }
 
   protected async createWriterImpl(options: storage.CreateWriterOptions): Promise<storage.BucketStorageBatch> {
+    if (this.rustEvaluation == 'force') {
+      throw new ServiceError(ErrorCode.PSYNC_S1006, 'Rust evaluation is not supported with storage versions 1 and 2.');
+    }
+
     const doc = (await this.db.sync_rules.findOne(
       {
         _id: this.replicationStreamId

@@ -52,7 +52,7 @@ import type { RustEvaluatorOptions } from './v3/MongoRustEvaluator.js';
 import { ObjectStorage } from './v3/object-storage/ObjectStorage.js';
 import { createObjectStorageUsageWriterId } from './v3/object-storage/ObjectStorageUsage.js';
 
-/** Row and parameter outputs obtained by evaluating a source document against the Sync Config. */
+/** Row and parameter outputs obtained by evaluating a source document against the sync config. */
 interface EvaluatedSourceRow {
   // these fields are undefined when a source table doesn't sync rows or parameters
   rows?: readonly (EvaluatedRow | RustRow)[];
@@ -554,17 +554,27 @@ export abstract class MongoBucketBatch
     return { rows, parameters };
   }
 
-  /** Uses outputs of evaluating an undecoded source row in Rust, logging errors. */
+  /**
+   * Uses outputs of evaluating an undecoded source row in Rust, logging evaluation errors.
+   */
   private useRustResult(
     sourceTable: storage.SourceTable,
     operation: RecordOperation,
     result: RustEvaluationResult
   ): EvaluatedSourceRow {
     for (const error of result.errors) {
-      let action: string;
       if (error.element == null) {
-        action = 'decode source row';
-      } else if (Array.isArray(error.element)) {
+        // Errors without an element can only happen for global issues like malformed BSON. The JavaScript
+        // implementation would have thrown earlier for those, we should make this fatal too (we don't want to treat
+        // this as zero evaluated rows, which would then add REMOVE operations).
+        throw new ServiceError(
+          ErrorCode.PSYNC_S1006,
+          `Failed to decode source row on ${sourceTable.qualifiedName}.${operation.afterId} with Rust: ${error.message}`
+        );
+      }
+
+      let action: string;
+      if (Array.isArray(error.element)) {
         action = 'evaluate data query';
       } else {
         action = 'evaluate parameter query';

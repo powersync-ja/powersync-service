@@ -116,6 +116,8 @@ export abstract class MongoSyncBucketStorage
    */
   private readonly replicationLock: MongoSyncRulesLock | null;
 
+  protected readonly rustEvaluation: RustEvaluationPreference;
+
   constructor(
     public readonly factory: MongoBucketStorage,
     public readonly replicationStreamId: number,
@@ -126,6 +128,7 @@ export abstract class MongoSyncBucketStorage
   ) {
     super();
     this.replicationLock = replicationStream.current_lock;
+    this.rustEvaluation = options.rustEvaluation ?? 'disable';
     this.storageConfig = options.storageConfig;
     this.objectStorage = options.objectStorage;
     // Keep small chunks inline in MongoDB rather than offloading them to S3.

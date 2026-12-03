@@ -122,28 +122,29 @@ function extractRowsFromDocument(
 }
 
 /** Resolves the Rust addon from the service container if Rust evaluation is enabled. */
-function resolveRustEvaluatorOptions(preference: RustEvaluationPreference | undefined): RustEvaluatorOptions | null {
-  if (preference == null || preference == 'disable') {
+function resolveRustEvaluatorOptions(preference: RustEvaluationPreference): RustEvaluatorOptions | null {
+  if (preference == 'disable') {
     return null;
   }
 
   const addon = container.getOptional(RustModule.id);
+  const force = preference == 'force';
   if (addon == null) {
-    throw new ServiceError(
-      ErrorCode.PSYNC_S1006,
-      `storage.rust_evaluation is set to '${preference}', but the Rust addon is not loaded.`
-    );
-  }
+    if (force) {
+      throw new ServiceError(
+        ErrorCode.PSYNC_S1006,
+        `storage.rust_evaluation is set to '${preference}', but the Rust addon is not loaded.`
+      );
+    }
 
-  return { addon, force: preference == 'force' };
+    return null;
+  }
+  return { addon, force };
 }
 
 export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
   declare readonly db: VersionedPowerSyncMongoV3;
   declare readonly checksums: MongoChecksumsV3;
-  /** Options for the Rust evaluator, or null if evaluating rows with Rust is disabled. */
-  private readonly rust: RustEvaluatorOptions | null;
-
   constructor(
     factory: MongoBucketStorage,
     replicationStreamId: number,
@@ -156,7 +157,6 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
     if (replicationStream.syncConfigIds.length == 0) {
       throw new ServiceAssertionError('Missing sync config id for storage v3');
     }
-    this.rust = resolveRustEvaluatorOptions(options.rustEvaluation);
   }
 
   private get syncConfigIds(): bson.ObjectId[] {
@@ -269,6 +269,7 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
 
   protected async createWriterImpl(options: storage.CreateWriterOptions): Promise<storage.BucketStorageBatch> {
     const batchOptions = this.writerBatchOptions(options);
+    const rust = resolveRustEvaluatorOptions(this.rustEvaluation);
     const doc = await this.syncRulesCollection.findOne(
       { _id: this.replicationStreamId },
       { projection: { resume_lsn: 1 } }
@@ -280,7 +281,7 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
       // markers and do not affect where replication resumes.
       resumeFromLsn: doc?.resume_lsn ?? null,
       syncConfigIds: this.syncConfigIds,
-      rust: this.rust
+      rust
     });
   }
 
