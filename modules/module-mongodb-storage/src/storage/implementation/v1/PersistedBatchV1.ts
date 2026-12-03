@@ -102,6 +102,10 @@ export class PersistedBatchV1 implements PersistedBatch {
     }
 
     for (let result of evaluated) {
+      if (!('bucketParameters' in result)) {
+        throw new ReplicationAssertionError('Unexpected Rust evaluated parameter in v1');
+      }
+
       const binLookup = storage.serializeLookup(result.lookup);
       remaining_lookups.delete(binLookup.toString('base64'));
 

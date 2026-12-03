@@ -130,6 +130,12 @@ export class RustRowEvaluator {
     const outputs = this.#inner.evaluateSync(batch.build());
     return batch.decodeOutputs(outputs);
   }
+
+  /** Evaluates a batch of documents on a background thread. */
+  async evaluateAsync<Doc>(batch: RustInputBatchBuilder<Doc>): Promise<Generator<DecodedOutputs<Doc>>> {
+    const outputs = await this.#inner.evaluateAsync(batch.build());
+    return batch.decodeOutputs(outputs);
+  }
 }
 
 /**
@@ -239,7 +245,8 @@ export class RustInputBatchBuilder<Doc> implements RustAddon.InputBatch {
 
         parameters.push({
           scope: elements[lookup.element] as ParameterLookupScope,
-          inputs: buffer.subarray(lookup.inputsStart, lookup.inputsEnd),
+          // Copy here so that we stop referencing the potentially large buffer earlier.
+          inputs: new Uint8Array(buffer.subarray(lookup.inputsStart, lookup.inputsEnd)),
           // Rust emits outputs as arrays, match the {'0': values[0], ...} records created by
           // PreparedParameterIndexLookupCreator.evaluateParameterRow.
           outputs: lookup.outputs.map((values) => {

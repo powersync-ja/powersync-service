@@ -1,6 +1,12 @@
 import { Logger } from '@powersync/lib-services-framework';
 import { InternalOpId, storage } from '@powersync/service-core';
-import { BucketDefinitionId, EvaluatedParameters, EvaluatedRow } from '@powersync/service-sync-rules';
+import {
+  BucketDefinitionId,
+  EvaluatedParameters,
+  EvaluatedRow,
+  RustParameter,
+  RustRow
+} from '@powersync/service-sync-rules';
 import * as bson from 'bson';
 import { MongoIdSequence } from '../MongoIdSequence.js';
 import { ReplicationBatchLimits } from '../ReplicationBatchLimits.js';
@@ -10,7 +16,7 @@ export interface SaveBucketDataOptions {
   op_seq: MongoIdSequence;
   sourceKey: storage.ReplicaId;
   table: storage.SourceTable;
-  evaluated: EvaluatedRow[];
+  evaluated: readonly (EvaluatedRow | RustRow)[];
   before_buckets: SourceRecordBucketState[];
 }
 
@@ -18,7 +24,7 @@ export interface SaveParameterDataOptions {
   op_seq: MongoIdSequence;
   sourceKey: storage.ReplicaId;
   sourceTable: storage.SourceTable;
-  evaluated: EvaluatedParameters[];
+  evaluated: readonly (EvaluatedParameters | RustParameter)[];
   existing_lookups: SourceRecordLookupState[];
 }
 

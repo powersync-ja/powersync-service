@@ -1196,6 +1196,9 @@ function rustConverter(rust: typeof RustAddon, options: CompatibilityContext): S
     },
     documentToSqliteRow: function (): SqliteRow {
       throw new Error('Function not implemented.');
+    },
+    rawToReplica(source) {
+      throw new Error('Function not implemented');
     }
   } satisfies SourceRowConverter;
 }

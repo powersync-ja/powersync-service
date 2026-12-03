@@ -1,6 +1,6 @@
 import * as lib_mongo from '@powersync/lib-service-mongodb';
 import { mongo } from '@powersync/lib-service-mongodb';
-import { ServiceAssertionError } from '@powersync/lib-services-framework';
+import { container, ErrorCode, ServiceAssertionError, ServiceError } from '@powersync/lib-services-framework';
 import {
   CheckpointChanges,
   CompactInitialReplicationOptions,
@@ -10,6 +10,7 @@ import {
   internalToExternalOpId,
   ParameterSetLimitExceededError,
   ProtocolOpId,
+  RustModule,
   SingleSyncConfigBucketDefinitionMapping,
   storage,
   utils
@@ -17,6 +18,7 @@ import {
 import { JSONBig } from '@powersync/service-jsonbig';
 import { ParameterLookupRows, ScopedParameterLookup, SqliteJsonRow } from '@powersync/service-sync-rules';
 import * as bson from 'bson';
+import { RustEvaluationPreference } from '../../../types/types.js';
 import { mapOpEntry, readSingleBatch, setSessionSnapshotTime } from '../../../utils/util.js';
 import { MongoBucketStorage } from '../../MongoBucketStorage.js';
 import { BucketDataDoc } from '../common/BucketDataDoc.js';
@@ -47,6 +49,7 @@ import { MongoBucketBatchV3 } from './MongoBucketBatchV3.js';
 import { MongoChecksumsV3 } from './MongoChecksumsV3.js';
 import { MongoCompactorV3 } from './MongoCompactorV3.js';
 import { MongoParameterCompactorV3 } from './MongoParameterCompactorV3.js';
+import { RustEvaluatorOptions } from './MongoRustEvaluator.js';
 import { MongoStoppedSyncConfigCleanup } from './MongoStoppedSyncConfigCleanup.js';
 import { MongoWriteCheckpointAPIV3 } from './MongoWriteCheckpointAPIV3.js';
 import { hydrateBucketDataDocuments } from './object-storage/BucketDataObjectStorage.js';
@@ -118,9 +121,28 @@ function extractRowsFromDocument(
   return rows;
 }
 
+/** Resolves the Rust addon from the service container if Rust evaluation is enabled. */
+function resolveRustEvaluatorOptions(preference: RustEvaluationPreference | undefined): RustEvaluatorOptions | null {
+  if (preference == null || preference == 'disable') {
+    return null;
+  }
+
+  const addon = container.getOptional(RustModule.id);
+  if (addon == null) {
+    throw new ServiceError(
+      ErrorCode.PSYNC_S1006,
+      `storage.rust_evaluation is set to '${preference}', but the Rust addon is not loaded.`
+    );
+  }
+
+  return { addon, force: preference == 'force' };
+}
+
 export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
   declare readonly db: VersionedPowerSyncMongoV3;
   declare readonly checksums: MongoChecksumsV3;
+  /** Options for the Rust evaluator, or null if evaluating rows with Rust is disabled. */
+  private readonly rust: RustEvaluatorOptions | null;
 
   constructor(
     factory: MongoBucketStorage,
@@ -134,6 +156,7 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
     if (replicationStream.syncConfigIds.length == 0) {
       throw new ServiceAssertionError('Missing sync config id for storage v3');
     }
+    this.rust = resolveRustEvaluatorOptions(options.rustEvaluation);
   }
 
   private get syncConfigIds(): bson.ObjectId[] {
@@ -256,7 +279,8 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
       // The stream-level replication position - per-config checkpoint LSNs are consistency
       // markers and do not affect where replication resumes.
       resumeFromLsn: doc?.resume_lsn ?? null,
-      syncConfigIds: this.syncConfigIds
+      syncConfigIds: this.syncConfigIds,
+      rust: this.rust
     });
   }
 

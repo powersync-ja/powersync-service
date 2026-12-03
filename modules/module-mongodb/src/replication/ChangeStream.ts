@@ -11,8 +11,11 @@ import {
 import {
   MetricsEngine,
   PerformanceTracer,
+  ProcessUndecodedDocument,
   RelationCache,
+  ReplicaId,
   ReplicationLagTracker,
+  SaveDelete,
   SaveOperationTag,
   SourceEntityDescriptor,
   SourceTable,
@@ -422,15 +425,36 @@ export class ChangeStream {
   async writeChange(
     batch: storage.BucketStorageBatch,
     table: storage.SourceTable,
-    change: ProjectedChangeStreamDocument
+    change: ProjectedChangeStreamDocument,
+    bson?: ProcessUndecodedDocument
   ): Promise<storage.FlushedResult | null> {
     if (!table.syncAny) {
       this.logger.debug(`Collection ${table.qualifiedName} not used in sync config - skipping`);
       return null;
     }
 
+    function saveDelete(id: ReplicaId) {
+      const options: SaveDelete = {
+        tag: SaveOperationTag.DELETE,
+        sourceTable: table,
+        before: undefined,
+        beforeReplicaId: id
+      };
+
+      return bson == null ? batch.save(options) : bson(options);
+    }
+
     this.metrics.getCounter(ReplicationMetric.ROWS_REPLICATED).add(1);
     if (change.operationType == 'insert') {
+      if (bson != null) {
+        return await bson({
+          tag: SaveOperationTag.INSERT,
+          sourceTable: table,
+          after: change.fullDocument,
+          afterReplicaId: change.documentKey._id
+        });
+      }
+
       const { row: baseRecord, replicaId: _replicaId } = this.rawToSqliteRow(change.fullDocument);
       return await batch.save({
         tag: SaveOperationTag.INSERT,
@@ -446,13 +470,18 @@ export class ChangeStream {
     } else if (change.operationType == 'update' || change.operationType == 'replace') {
       if (change.fullDocument == null) {
         // Treat as delete
-        return await batch.save({
-          tag: SaveOperationTag.DELETE,
+        return await saveDelete(change.documentKey._id);
+      }
+
+      if (bson != null) {
+        return await bson({
+          tag: SaveOperationTag.UPDATE,
           sourceTable: table,
-          before: undefined,
-          beforeReplicaId: change.documentKey._id
+          after: change.fullDocument,
+          afterReplicaId: change.documentKey._id
         });
       }
+
       const { row: after, replicaId: _replicaId } = this.rawToSqliteRow(change.fullDocument!);
       return await batch.save({
         tag: SaveOperationTag.UPDATE,
@@ -463,12 +492,7 @@ export class ChangeStream {
         afterReplicaId: change.documentKey._id // Same as _replicaId
       });
     } else if (change.operationType == 'delete') {
-      return await batch.save({
-        tag: SaveOperationTag.DELETE,
-        sourceTable: table,
-        before: undefined,
-        beforeReplicaId: change.documentKey._id
-      });
+      return await saveDelete(change.documentKey._id);
     } else {
       throw new ReplicationAssertionError(`Unsupported operation: ${change.operationType}`);
     }
@@ -646,6 +670,7 @@ export class ChangeStream {
         this.checkpointImplementation.logResume(resumeFromLsn);
 
         const filters = this.getSourceNamespaceFilters();
+        const saveBson = batch.prepareUndecodedSave?.('bson');
         // This is closed when the for loop below returns/breaks/throws
         let processingSpan: ReturnType<typeof tracer.span> | undefined;
         let receivedBytes = 0;
@@ -838,7 +863,7 @@ export class ChangeStream {
                   }
 
                   for (const table of tablesToReplicate) {
-                    await this.writeChange(batch, table, changeDocument);
+                    await this.writeChange(batch, table, changeDocument, saveBson);
                   }
                 }
               } else if (changeDocument.operationType == 'drop') {
