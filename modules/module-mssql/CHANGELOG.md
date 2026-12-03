@@ -1,5 +1,18 @@
 # @powersync/service-module-mssql
 
+## 0.10.12
+
+### Patch Changes
+
+- 90d5bd7: Fix SQL Server replication getting stuck after a large transaction, such as a bulk delete, when reading its changes takes longer than 15 seconds.
+- Updated dependencies [67767c0]
+- Updated dependencies [cf6c97d]
+- Updated dependencies [1100d35]
+- Updated dependencies [c47945b]
+  - @powersync/service-sync-rules@0.45.2
+  - @powersync/service-core@1.30.0
+  - @powersync/lib-services-framework@0.10.7
+
 ## 0.10.11
 
 ### Patch Changes
