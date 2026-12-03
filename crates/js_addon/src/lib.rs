@@ -9,6 +9,7 @@ use powersync_service::sync_plan::sources::bson::{BsonSourceError, SqliteValueFr
 
 use crate::values::SqliteValueToJs;
 
+pub mod evaluator;
 mod log;
 mod values;
 

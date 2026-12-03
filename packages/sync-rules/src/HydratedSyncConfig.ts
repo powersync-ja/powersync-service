@@ -90,7 +90,7 @@ export class HydratedSyncConfig {
 
   private readonly innerEvaluateRow: ScopedEvaluateRow;
   private readonly innerEvaluateParameterRow: ScopedEvaluateParameterRow;
-  private readonly hydrationInput: HydrationInput;
+  readonly hydrationInput: HydrationInput;
   private readonly matchingSourcesCache = new Map<string, MatchingSources>();
 
   private mergedEvaluatorCache = new WeakMap<BucketDataSource[], { evaluateRow: ScopedEvaluateRow }>();

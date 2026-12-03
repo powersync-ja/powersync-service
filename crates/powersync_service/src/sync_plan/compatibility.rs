@@ -5,7 +5,7 @@
 
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct CompatibilityContext {
     pub max_time_value_precision: Option<TimeValuePrecision>,
     pub timestamps_iso8601: bool,

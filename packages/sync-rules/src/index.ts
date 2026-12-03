@@ -14,6 +14,7 @@ export * from './IdSequence.js';
 export * from './json.js';
 export * from './json_schema.js';
 export * from './request_functions.js';
+export * from './rust.js';
 export * from './schema-generators/schema-generators.js';
 export * from './SourceTableRef.js';
 export * from './sql_functions.js';
