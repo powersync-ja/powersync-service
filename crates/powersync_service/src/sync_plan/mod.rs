@@ -55,7 +55,7 @@ mod error;
 mod evaluation;
 mod expression;
 mod operators;
-mod plan;
+pub mod plan;
 mod processor_group;
 pub mod sources;
 mod table_pattern;
@@ -70,10 +70,11 @@ pub use evaluation::{
     BucketData, BucketDataIterator, EvaluatedParameter, Evaluator, InputRow,
     ParameterLookupIterator, PreparedField, ProjectedRow, RowEvaluation,
 };
+pub use operators::cast;
 pub use processor_group::ProcessorGroup;
 pub use processor_group::{ProcessedDataSource, ProcessedGroupMember, ProcessedParameterSource};
 pub use table_pattern::SourceTableRef;
-pub use value::SqliteValue;
+pub use value::{Parameter, SqliteValue};
 
 /// Interns column names and aliases referenced by processors in a [ProcessorGroup].
 ///

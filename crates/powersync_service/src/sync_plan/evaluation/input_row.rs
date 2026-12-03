@@ -39,8 +39,13 @@ impl<'a, E: ReplicationEmbedder> InputRow<'a, E> {
             frame[slot] = SqliteValue::Text(table.name);
         }
         for suffix in &group.inputs_table_suffix {
-            // The table matched a pattern of this length, so this is a valid char boundary.
-            frame[suffix.slot] = SqliteValue::Text(&table.name[suffix.prefix_length..]);
+            frame[suffix.slot] = if let Some(suffix) = table.name.get(suffix.prefix_length..) {
+                SqliteValue::Text(suffix)
+            } else {
+                SqliteValue::Null {
+                    is_undefined: false,
+                }
+            }
         }
 
         Self {

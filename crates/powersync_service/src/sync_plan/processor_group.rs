@@ -13,6 +13,7 @@ use crate::sync_plan::{
         RowProjection, StreamDataSource, StreamParameterIndexLookupCreator, TableProcessor,
         TableProcessorData, TableProcessorExpression,
     },
+    table_pattern::TablePattern,
 };
 
 /// A prepared group of processors, typically all processors matching a source table.
@@ -85,6 +86,15 @@ pub enum ProcessedGroupMember<E: ReplicationEmbedder> {
     Parameter(ProcessedParameterSource<E>),
 }
 
+impl<E: ReplicationEmbedder> ProcessedGroupMember<E> {
+    pub fn common(&self) -> &CommonProcessedSource {
+        match self {
+            ProcessedGroupMember::Data(data) => &data.common,
+            ProcessedGroupMember::Parameter(parameter) => &parameter.common,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ProcessedDataSource<E: ReplicationEmbedder> {
     pub id: E::BucketId,
@@ -150,6 +160,7 @@ pub struct ProcessedParameterSource<E: ReplicationEmbedder> {
 
 #[derive(Debug)]
 pub struct CommonProcessedSource {
+    pub pattern: TablePattern,
     /// Instructions to run for each row.
     ///
     /// After running all instructions without an [EvaluatorInstruction::CheckFilter] failing, the
@@ -425,6 +436,7 @@ impl<'a, E: ReplicationEmbedder> ProcessorTranslator<'a, E> {
             .max(self.processor.table_valued_functions.len());
 
         CommonProcessedSource {
+            pattern: self.processor.source_table.clone(),
             instructions: self.sections.into_iter().flatten().collect(),
             parameters,
         }

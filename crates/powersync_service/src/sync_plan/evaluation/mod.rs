@@ -100,8 +100,21 @@ impl<'a, E: ReplicationEmbedder> RowEvaluation<'a, E> {
     }
 
     /// All processors that need to evaluate this row.
+    ///
+    /// Note that for a processor group spanning multiple tables, this includes processors that
+    /// might not match the given source table.
     pub fn members(&self) -> &'a [ProcessedGroupMember<E>] {
         &self.group.processors
+    }
+
+    pub fn matching_members(
+        &self,
+    ) -> impl Iterator<Item = &'a ProcessedGroupMember<E>> + use<'a, E> {
+        let table = self.table;
+        self.group
+            .processors
+            .iter()
+            .filter(move |p| p.common().pattern.matches(table))
     }
 
     /// Evaluates a data source of this row's group, returning an iterator over the buckets the
@@ -171,8 +184,8 @@ fn next_match<'r, 'a>(
 }
 
 pub struct BucketDataIterator<'a, 'b, E: ReplicationEmbedder> {
-    source: &'a ProcessedDataSource<E>,
-    table: &'a str,
+    pub source: &'a ProcessedDataSource<E>,
+    pub table: &'a str,
     done: bool,
     eval: &'b mut RowEvaluation<'a, E>,
 }
@@ -186,6 +199,10 @@ pub struct BucketData<'a, 'r, E: ReplicationEmbedder> {
 }
 
 impl<'a, E: ReplicationEmbedder> BucketDataIterator<'a, '_, E> {
+    pub fn arena(&self) -> &'a Bump {
+        self.eval.program.frame.arena
+    }
+
     /// Returns the next bucket for the row.
     ///
     /// After an error, the data source is abandoned and this returns [None].
@@ -235,7 +252,7 @@ impl<'a, E: ReplicationEmbedder> BucketDataIterator<'a, '_, E> {
 }
 
 pub struct ParameterLookupIterator<'a, 'b, E: ReplicationEmbedder> {
-    source: &'a ProcessedParameterSource<E>,
+    pub source: &'a ProcessedParameterSource<E>,
     done: bool,
     eval: &'b mut RowEvaluation<'a, E>,
 }
