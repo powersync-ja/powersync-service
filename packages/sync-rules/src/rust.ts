@@ -200,8 +200,8 @@ export class RustInputBatchBuilder<Doc> implements RustAddon.InputBatch {
 
   *decodeOutputs(outputs: RustAddon.SerializedOutputs): Generator<DecodedOutputs<Doc>> {
     const { buffer, encodedRows, lookups, errors } = outputs;
-    const decoder = new TextDecoder();
-    const readString = (start: number, end: number) => decoder.decode(buffer.subarray(start, end));
+
+    const readString = (start: number, end: number) => buffer.toString('utf8', start, end);
 
     const rowCount = encodedRows.length / ROW_WIDTH;
     let rowIndex = 0;

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use napi::{
     Error, Result, Status,
-    bindgen_prelude::{ToNapiValue, TypeName, Uint8Array, Uint32Array},
+    bindgen_prelude::{Buffer, ToNapiValue, TypeName, Uint8Array, Uint32Array},
 };
 use napi_derive::napi;
 
@@ -129,7 +129,7 @@ impl ToNapiValue for SerializedOutputs {
     unsafe fn to_napi_value(env: napi::sys::napi_env, val: Self) -> Result<napi::sys::napi_value> {
         #[napi(object, object_from_js = false)]
         pub struct JavaScriptOutputs {
-            pub buffer: Uint8Array,
+            pub buffer: Buffer,
             pub encoded_rows: Uint32Array,
             pub lookups: Vec<EvaluatedLookup>,
             pub errors: Vec<RowError>,
@@ -139,7 +139,7 @@ impl ToNapiValue for SerializedOutputs {
             ToNapiValue::to_napi_value(
                 env,
                 JavaScriptOutputs {
-                    buffer: Uint8Array::new(val.buffer),
+                    buffer: val.buffer.into(),
                     encoded_rows: Uint32Array::new(val.encoded_rows),
                     lookups: val.lookups,
                     errors: val.errors,

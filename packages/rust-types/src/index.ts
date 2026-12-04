@@ -141,7 +141,7 @@ export declare namespace RustAddon {
     /**
      * Buffer from which bucket names and serialized JSON rows can be read.
      */
-    buffer: Uint8Array;
+    buffer: Buffer;
     /**
      * Encoded row data. Each row is encoded with 12 array entries:
      *
