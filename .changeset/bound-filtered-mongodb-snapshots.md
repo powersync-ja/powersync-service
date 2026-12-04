@@ -2,4 +2,4 @@
 '@powersync/service-module-mongodb': patch
 ---
 
-Bound prefiltered MongoDB snapshot queries by the highest matching `_id`. When MongoDB reads a filtered collection through the `_id` index, the final page no longer scans the rest of the collection after the last match, which could time out. This does not change which index MongoDB chooses. If the upper-bound lookup times out, the snapshot continues without the bound.
+Stop paging a bounded MongoDB snapshot query once it reaches the upper bound, instead of running one more query that returns nothing. Filtered snapshots that use an upper bound on the highest matching `_id` now finish their range after the page containing that document.

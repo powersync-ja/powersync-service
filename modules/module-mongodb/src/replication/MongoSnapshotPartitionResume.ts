@@ -76,13 +76,10 @@ export function encodeSnapshotResumeKey(
   if (plan.partitions.length <= 1) {
     return idBuffer;
   }
-  const head = Buffer.from(
-    bson.serialize({ fingerprint: plan.fingerprint, partition: plan.partitions[partitionIndex].id })
-  );
-  // Copy the raw _id element so the key keeps its exact BSON type. https://bsonspec.org/spec.html
-  const body = Buffer.concat([head.subarray(4, head.length - 1), idBuffer.subarray(4, idBuffer.length - 1)]);
-  const key = Buffer.alloc(body.length + 5);
-  key.writeInt32LE(key.length, 0);
-  body.copy(key, 4);
-  return key;
+  // The key must keep the _id's exact BSON type, as the single-partition key does by storing the raw bytes. A default
+  // round trip through JS values can change it, for example writing the double 1.0 back as the int32 1.
+  // promoteValues: false keeps every value in its BSON wrapper (Double, Int32, Long, ...), so it is serialized again
+  // unchanged.
+  const { _id } = bson.deserialize(idBuffer, { promoteValues: false });
+  return bson.serialize({ fingerprint: plan.fingerprint, partition: plan.partitions[partitionIndex].id, _id });
 }
