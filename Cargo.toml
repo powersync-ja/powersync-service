@@ -4,7 +4,7 @@ members = ["crates/*"]
 
 [workspace.package]
 # Always kept in sync with service/package.json
-version = "1.30.0"
+version = "1.31.0"
 
 authors = ["PowerSync"]
 license = "Apache-2.0"
@@ -12,8 +12,8 @@ repository = "https://github.com/powersync-ja/powersync-service"
 homepage = "https://powersync.com/"
 
 [workspace.dependencies]
-powersync_service = { path = "crates/powersync_service", version = "=1.30.0" }
-powersync_service_js_addon_shared = { path = "crates/js_addon", version = "=1.30.0" }
+powersync_service = { path = "crates/powersync_service", version = "=1.31.0" }
+powersync_service_js_addon_shared = { path = "crates/js_addon", version = "=1.31.0" }
 
 bson = { version = "3.1.0", features = ["serde"] }
 bumpalo = { version = "3", features = ["collections", "std"] }

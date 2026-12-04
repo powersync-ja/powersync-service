@@ -1,5 +1,14 @@
 # @powersync/service-module-convex
 
+## 0.4.12
+
+### Patch Changes
+
+- Updated dependencies [88f65dd]
+  - @powersync/service-core@1.31.0
+  - @powersync/service-sync-rules@0.45.3
+  - @powersync/lib-services-framework@0.10.8
+
 ## 0.4.11
 
 ### Patch Changes

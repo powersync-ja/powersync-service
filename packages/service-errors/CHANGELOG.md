@@ -1,5 +1,13 @@
 # @powersync/service-errors
 
+## 0.6.3
+
+### Patch Changes
+
+- 88f65dd: Add `rust_evaluation` option to MongoDB storage configurations. When set to `force`, replicated rows are processed through an experimental Rust implementation of Sync Streams.
+
+  Note that the option required incremental reprocessing and `edition: 3` Sync Streams, doesn't support most SQL functions and expressions yet and only works for MongoDB source databases.
+
 ## 0.6.2
 
 ### Patch Changes
