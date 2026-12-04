@@ -18,5 +18,5 @@ powersync_service_js_addon_shared = { path = "crates/js_addon", version = "=1.30
 bson = { version = "3.1.0", features = ["serde"] }
 bumpalo = { version = "3", features = ["collections", "std"] }
 log = { version = "0.4.35", features = ["kv"] }
-napi = { version = "3", features = ["napi6"] }
+napi = { version = "3", features = ["napi6", "serde-json"] }
 napi-derive = "3"

@@ -1,6 +1,13 @@
 import { mongo } from '@powersync/lib-service-mongodb';
 import { storage } from '@powersync/service-core';
-import { BucketDefinitionId, EvaluatedParameters, EvaluatedRow, ParameterIndexId } from '@powersync/service-sync-rules';
+import {
+  BucketDefinitionId,
+  EvaluatedParameters,
+  EvaluatedRow,
+  ParameterIndexId,
+  RustParameter,
+  RustRow
+} from '@powersync/service-sync-rules';
 import * as bson from 'bson';
 
 export interface SourceRecordLookupEntry {
@@ -30,8 +37,8 @@ export interface LoadedSourceRecord {
 }
 
 export interface SourceRecordStore {
-  mapEvaluatedBuckets(evaluated: EvaluatedRow[]): SourceRecordBucketState[];
-  mapParameterLookups(paramEvaluated: EvaluatedParameters[]): SourceRecordLookupState[];
+  mapEvaluatedBuckets(evaluated: readonly (EvaluatedRow | RustRow)[]): SourceRecordBucketState[];
+  mapParameterLookups(paramEvaluated: readonly (EvaluatedParameters | RustParameter)[]): SourceRecordLookupState[];
   loadSizes(session: mongo.ClientSession, entries: SourceRecordLookupEntry[]): Promise<Map<string, number>>;
   loadDocuments(
     session: mongo.ClientSession,

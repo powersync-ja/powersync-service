@@ -87,6 +87,17 @@ export enum ErrorCode {
    */
   PSYNC_S1005 = 'PSYNC_S1005',
 
+  /**
+   * Rust evaluation was forced, but is not possible.
+   *
+   * This happens when `storage.rust_evaluation` is set to `force` for MongoDB bucket storage, but source rows can't be
+   * evaluated with Rust. For example, the Rust addon may not be loaded, the storage version may not support Rust
+   * evaluation, or the deployed sync config may use features not supported by the Rust evaluator.
+   *
+   * Remove the `rust_evaluation` option to evaluate rows in JavaScript instead.
+   */
+  PSYNC_S1006 = 'PSYNC_S1006',
+
   // ## PSYNC_S11xx: Postgres replication issues
 
   /**
