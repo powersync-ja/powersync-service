@@ -124,7 +124,9 @@ export class WalStreamReplicationJob extends replication.AbstractReplicationJob 
         storage: this.options.storage,
         metrics: this.options.metrics,
         connections: connectionManager,
-        slotFailover: this.connectionFactory.dbConnectionConfig.slot_failover
+        slotFailover: this.connectionFactory.dbConnectionConfig.slot_failover,
+        replicaIdentityFullUsePrimaryKey:
+          this.connectionFactory.dbConnectionConfig.replica_identity_full_use_primary_key
       });
       this.lastStream = stream;
       await stream.replicate();
