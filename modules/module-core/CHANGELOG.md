@@ -1,5 +1,14 @@
 # @powersync/service-module-core
 
+## 0.3.7
+
+### Patch Changes
+
+- Updated dependencies [88f65dd]
+  - @powersync/service-core@1.31.0
+  - @powersync/lib-services-framework@0.10.8
+  - @powersync/service-rsocket-router@0.3.3
+
 ## 0.3.6
 
 ### Patch Changes
