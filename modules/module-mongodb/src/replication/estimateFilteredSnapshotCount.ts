@@ -10,6 +10,11 @@ const COUNT_TIMEOUT_MS = 10_000;
  */
 const SAMPLE_FRACTION = 0.01;
 const MAX_SAMPLE_SIZE = 10_000;
+/**
+ * Total time for all partition counts of a table, matching the count and sample budgets of an unsplit estimate.
+ * Counts run before copying and again after restarts, so a plan with many partitions must not delay snapshots.
+ */
+const PARTITIONED_COUNT_BUDGET_MS = 2 * COUNT_TIMEOUT_MS;
 
 interface SampleCounts {
   sampled: { count: number }[];
@@ -95,7 +100,8 @@ export async function estimateFilteredSnapshotCount(options: {
 
 /**
  * Sum exact counts of each partition's estimate filter, which providers can make countable from index keys alone.
- * The first failed count leaves progress unknown (-1); a per-partition sample would cost a collection sample each.
+ * All counts share one time budget. The first failed count, or running out of budget, leaves progress unknown (-1);
+ * a per-partition sample would cost a collection sample each.
  */
 export async function estimatePartitionedSnapshotCount(options: {
   collection: mongo.Collection;
@@ -104,14 +110,20 @@ export async function estimatePartitionedSnapshotCount(options: {
   logger: Logger;
 }): Promise<number> {
   const { collection, partitions, signal, logger } = options;
+  const deadline = performance.now() + PARTITIONED_COUNT_BUDGET_MS;
   let total = 0;
   for (const partition of partitions) {
     signal.throwIfAborted();
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) {
+      logger.debug(`Partitioned snapshot count for ${collection.namespace} ran out of time; total remains unknown`);
+      return -1;
+    }
     try {
       total += await collection.countDocuments(partition.estimateFilter ?? partition.filter ?? {}, {
         collation: { locale: 'simple' },
         readConcern: 'majority',
-        timeoutMS: COUNT_TIMEOUT_MS,
+        timeoutMS: Math.min(COUNT_TIMEOUT_MS, Math.ceil(remaining)),
         signal
       });
     } catch (error) {

@@ -1,4 +1,5 @@
 import { mongo } from '@powersync/lib-service-mongodb';
+import { ReplicationAssertionError } from '@powersync/lib-services-framework';
 import { SourceTable } from '@powersync/service-core';
 import { HydratedSyncConfig } from '@powersync/service-sync-rules';
 import { MongoManager } from './MongoManager.js';
@@ -27,7 +28,8 @@ export interface MongoReplicationQueryProviderContext {
  */
 export interface MongoSnapshotPartition {
   /**
-   * Stable identifier recorded in snapshot resume keys. The snapshotter treats it as opaque.
+   * Stable identifier recorded in snapshot resume keys. The snapshotter treats it as opaque, but it must be unique
+   * within the plan and must not contain NUL characters, since resume keys store it as a BSON field name.
    */
   id: string;
   /**
@@ -112,6 +114,27 @@ export const DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER: MongoReplicationQueryProv
  */
 export function singleSnapshotPartition(filter: mongo.Filter<mongo.Document> | null): MongoSnapshotPartitionPlan {
   return { fingerprint: 'single', partitions: [{ id: 'all', filter }] };
+}
+
+/**
+ * Checks the parts of a plan's contract that the snapshotter relies on: at least one partition, and unique partition
+ * IDs that resume keys can store as BSON field names.
+ */
+export function assertSnapshotPartitionPlan(plan: MongoSnapshotPartitionPlan): void {
+  if (plan.partitions.length == 0) {
+    throw new ReplicationAssertionError(
+      `Snapshot partition plan ${JSON.stringify(plan.fingerprint)} has no partitions`
+    );
+  }
+  const ids = new Set<string>();
+  for (const { id } of plan.partitions) {
+    if (id.includes('\0') || ids.has(id)) {
+      throw new ReplicationAssertionError(
+        `Snapshot partition plan ${JSON.stringify(plan.fingerprint)} has a duplicate partition ID or one containing a NUL character: ${JSON.stringify(id)}`
+      );
+    }
+    ids.add(id);
+  }
 }
 
 /**

@@ -21,13 +21,14 @@ import { estimateFilteredSnapshotCount, estimatePartitionedSnapshotCount } from 
 import { MongoManager } from './MongoManager.js';
 import { getMongoRelation } from './MongoRelation.js';
 import {
+  assertSnapshotPartitionPlan,
   DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER,
   MongoReplicationQueryProvider,
   MongoSnapshotPartitionPlan
 } from './MongoReplicationQueryProvider.js';
 import { openMongoReplicationStream } from './MongoReplicationStream.js';
 import type { MongoReplicationStreamBatch } from './MongoReplicationStreamTypes.js';
-import { encodeSnapshotResumeKey, resolveSnapshotResumePosition } from './MongoSnapshotPartitionResume.js';
+import { encodeSnapshotResumeKey, resolveSnapshotResumeState } from './MongoSnapshotPartitionResume.js';
 import { ChunkedSnapshotQuery } from './MongoSnapshotQuery.js';
 import { ChangeStreamBatch } from './RawChangeStream.js';
 import { CHECKPOINTS_COLLECTION, detectDocumentDb } from './replication-utils.js';
@@ -533,8 +534,11 @@ export class MongoSnapshotter {
 
     const collection = this.client.db(table.schema).collection(table.name);
     const plan = await this.queryProvider.getSnapshotPartitions({ table, collection });
+    assertSnapshotPartitionPlan(plan);
     const partitionCount = plan.partitions.length;
-    const resume = resolveSnapshotResumePosition(plan, table.snapshotStatus?.lastKey);
+    const resume = resolveSnapshotResumeState(plan, table.snapshotStatus?.lastKey);
+    // Progress by partition ID, updated as pages are copied and partitions finish, and saved as the resume key.
+    const progress = resume.progress;
     let at = table.snapshotStatus?.replicatedCount ?? 0;
     if (resume.discardedReason != null) {
       // Rows already copied are skipped by the snapshot writer, so restarting the table only costs reads.
@@ -549,14 +553,18 @@ export class MongoSnapshotter {
     const previousEstimate = table.snapshotStatus?.totalEstimatedCount ?? -1;
     let totalEstimatedCount: number | null = filtered && previousEstimate >= 0 ? previousEstimate : null;
 
-    let partitionIndex = resume.partitionIndex;
+    let partitionIndex = 0;
     let announced = false;
     let lastProgressAt = performance.now();
-    let pendingKey: Uint8Array | null = null;
     let pendingProgress = false;
+    // Uses the current counts rather than the persisted status, which can lag behind a restart or a new estimate.
     // The final progress is persisted after the loop, when the index is past the last partition.
-    const describeProgress = () =>
-      `${table.formatSnapshotProgress()}${partitionCount > 1 ? ` partition ${Math.min(partitionIndex + 1, partitionCount)}/${partitionCount}` : ''}`;
+    const describeProgress = () => {
+      const total = totalEstimatedCount == null || totalEstimatedCount < 0 ? '?' : `~${totalEstimatedCount}`;
+      const position =
+        partitionCount > 1 ? ` partition ${Math.min(partitionIndex + 1, partitionCount)}/${partitionCount}` : '';
+      return `${at}/${total}${position}`;
+    };
     const persistProgress = async () => {
       if (!pendingProgress) {
         return;
@@ -565,7 +573,7 @@ export class MongoSnapshotter {
       // keep storage work bounded between these less frequent durable barriers.
       await batch.flush();
       table = await batch.updateTableProgress(table, {
-        lastKey: pendingKey,
+        lastKey: encodeSnapshotResumeKey(plan, progress),
         replicatedCount: at,
         totalEstimatedCount: totalEstimatedCount ?? -1
       });
@@ -576,9 +584,24 @@ export class MongoSnapshotter {
       lastProgressAt = now;
       pendingProgress = false;
     };
+    const finishPartition = async (id: string) => {
+      // A single-partition table is marked complete instead.
+      if (partitionCount == 1) {
+        return;
+      }
+      progress.set(id, { done: true });
+      pendingProgress = true;
+      if (performance.now() - lastProgressAt >= this.snapshotProgressIntervalMs) {
+        await persistProgress();
+      }
+    };
 
     for (; partitionIndex < partitionCount; partitionIndex++) {
       const partition = plan.partitions[partitionIndex];
+      const saved = progress.get(partition.id);
+      if (saved != null && 'done' in saved) {
+        continue;
+      }
       const upperBound: SnapshotUpperBoundResult =
         partition.filter != null && lookupsAvailable
           ? await this.findSnapshotUpperBound(collection, partition.filter, batch.resumeFromLsn!)
@@ -586,9 +609,7 @@ export class MongoSnapshotter {
       if (upperBound.kind === 'empty') {
         // The lookup saw no matches in a majority read at least as recent as the resume LSN.
         // The change stream handles later matches, and the caller still marks the snapshot complete.
-        if (partitionCount == 1) {
-          this.logger.info(`Skipping replication of ${table.qualifiedName} - no documents match the snapshot filter`);
-        }
+        await finishPartition(partition.id);
         continue;
       }
       if (upperBound.kind === 'unavailable' && partition.filter != null) {
@@ -597,7 +618,7 @@ export class MongoSnapshotter {
 
       // Count only once there is something to copy, so an empty single-partition table skips the count.
       totalEstimatedCount ??= await this.estimatedCountNumber(table, plan);
-      const key = partitionIndex == resume.partitionIndex ? resume.lastKey : null;
+      const key = saved != null && 'lastKey' in saved ? saved.lastKey : null;
       await using query = new ChunkedSnapshotQuery({
         collection,
         key,
@@ -651,7 +672,7 @@ export class MongoSnapshotter {
           // progress log advance only at a durable persistence boundary.
           rowsReplicatedMetric.add(docBatch.length);
           // A non-empty chunk always has a last key.
-          pendingKey = encodeSnapshotResumeKey(plan, partitionIndex, lastKey!);
+          progress.set(partition.id, { lastKey: lastKey! });
           pendingProgress = true;
           if (performance.now() - lastProgressAt >= this.snapshotProgressIntervalMs || this.abortSignal.aborted) {
             await persistProgress();
@@ -662,6 +683,13 @@ export class MongoSnapshotter {
         // In case the loop was interrupted, make sure we await the last promise.
         await nextChunkPromise.catch(() => {});
       }
+      await finishPartition(partition.id);
+    }
+    if (!announced) {
+      // Every remaining partition was already finished or skipped by its upper-bound lookup.
+      this.logger.info(
+        `Skipping replication of ${table.qualifiedName} - no ${resume.progress.size > 0 ? 'remaining ' : ''}documents match the snapshot filter`
+      );
     }
     // A short snapshot must persist its final page too, before table completion.
     await persistProgress();

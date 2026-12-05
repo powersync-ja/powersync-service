@@ -27,11 +27,11 @@ one partition after another. Each query combines the partition's predicate with 
 so pagination does not replace an existing `$expr` or `_id` condition. Filtered snapshots use simple collation;
 unfiltered snapshots retain the existing collection-default behavior.
 
-Splitting helps when one predicate would make MongoDB choose a poor plan. For example, a large `$in` on `store_id` can be split into one partition per store, which an index such as `{ store_id: 1, _id: 1 }` serves directly. Together the partitions must select exactly the documents that streaming treats as selected. They should not overlap: overlap stays correct, because the snapshot writer skips rows it already wrote, but reads the same documents more than once. The same sync config and source indexes must produce the same partitions, in the same order and with the same IDs.
+Splitting helps when one predicate would make MongoDB choose a poor plan. For example, a large `$in` on `store_id` can be split into one partition per store, which an index such as `{ store_id: 1, _id: 1 }` serves directly. Together the partitions must select exactly the documents that streaming treats as selected. They should not overlap: overlap stays correct, because the snapshot writer skips rows it already wrote, but reads the same documents more than once. The same sync config and source indexes must produce the same partitions, in the same order and with the same IDs. A plan needs at least one partition, and partition IDs must be unique and must not contain NUL characters; the snapshot fails on a plan that breaks these rules.
 
 Before paging a filtered partition, the snapshot looks up its last matching `_id` and uses it as an inclusive upper bound, so the last page does not scan past the final match. A partition with no matches is skipped. If a lookup times out, the rest of the table is paged without bounds.
 
-Resume keys record the partition: one-partition plans save `{ _id }`, and others save `{ fingerprint, partition, _id }`. If a resumed snapshot finds a different fingerprint, or a partition ID the plan no longer has, it logs a warning and restarts that table.
+Resume keys record the partition: one-partition plans save `{ _id }`, and others save `{ fingerprint, partitions: { <partition ID>: { _id } | { done: true } } }`. The map records every started partition: finished ones as `done`, and ones in progress with their last copied `_id`. Partitions without an entry haven't started. Progress doesn't depend on partition order, which leaves room for potentially copying partitions concurrently later. Partitioned (lastKey) keys have no top-level `_id`, so a service version that predates partitions restarts the table instead of resuming after one partition's `_id`. If a resumed snapshot finds a different fingerprint, a partition ID the plan doesn't have, or an entry it can't read, it logs a warning and restarts that table.
 
 Filtered single-partition snapshots first attempt an exact count using the snapshot predicate and simple collation, with a
 10-second timeout. If that fails, the service spends up to another 10 seconds estimating the filtered total:
@@ -44,7 +44,7 @@ or the sample has no matching documents, progress reports an unknown total, such
 matches does not establish that the filtered collection is empty. Replication cancellation interrupts the
 attempts. Unfiltered snapshots retain the collection's estimated document count.
 
-Multi-partition snapshots instead sum an exact count per partition, using the partition's optional `estimateFilter`. Providers can supply a superset of the partition predicate that MongoDB counts from index keys alone, such as `{ store_id: 'store-1' }` without the `$expr` check. If any count fails, the total is unknown; there is no per-partition sample.
+Multi-partition snapshots instead sum an exact count per partition, using the partition's optional `estimateFilter`. Providers can supply a superset of the partition predicate that MongoDB counts from index keys alone, such as `{ store_id: 'store-1' }` without the `$expr` check. All partition counts share one 20-second budget. If any count fails, or the budget runs out, the total is unknown; there is no per-partition sample.
 
 The provider can implement `validateSource({ connectionManager, isDocumentDb })` to reject unsupported source
 capabilities before queries open. Both replication and the snapshotter call it, so implementations should permit
