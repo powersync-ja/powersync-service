@@ -6,7 +6,7 @@ import {
   ServiceAssertionError,
   ServiceError
 } from '@powersync/lib-services-framework';
-import { InternalOpId, storage } from '@powersync/service-core';
+import { InternalOpId, ProcessUndecodedDocument, storage } from '@powersync/service-core';
 import { EventDefinitionId, HydratedEventDescriptor } from '@powersync/service-sync-rules';
 import * as bson from 'bson';
 import { mongoTableId } from '../../../utils/util.js';
@@ -21,6 +21,7 @@ import { stopReplicationStreamPipeline } from '../SyncRuleStateUpdate.js';
 import { PreparedPublication } from '../common/PreparedPublication.js';
 import { LoadedSourceRecord } from '../common/SourceRecordStore.js';
 import { SyncRuleDocumentBase } from '../models.js';
+import { MongoRustEvaluator } from './MongoRustEvaluator.js';
 import { PersistedBatchV3 } from './PersistedBatchV3.js';
 import { ReplicationPipelineV3 } from './ReplicationPipelineV3.js';
 import { SourceRecordStoreV3 } from './SourceRecordStoreV3.js';
@@ -62,6 +63,8 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
   private readonly knownEventIds: ReadonlySet<EventDefinitionId>;
   private readonly syncConfigIds: bson.ObjectId[];
   private needsActivationV3 = true;
+  /** Evaluator for rows passed as undecoded BSON, or null if Rust evaluation is disabled. */
+  private readonly rustEvaluator: MongoRustEvaluator | null;
   private lastWaitingLogThrottledV3 = 0;
 
   constructor(options: MongoBucketBatchOptions) {
@@ -78,6 +81,7 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
     this.syncConfigIds = syncConfigIds;
     this.knownEventIds = new Set(this.mapping.allEventDefinitionIds());
     this.store = new SourceRecordStoreV3(this.db, this.replicationStreamId, this.mapping);
+    this.rustEvaluator = options.rust == null ? null : new MongoRustEvaluator(options.rust, this.sync_rules);
     this.pipeline.registerWriter(this);
   }
 
@@ -106,9 +110,40 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
   override async save(record: storage.SaveOptions): Promise<storage.FlushedResult | null> {
     try {
       this.options.replicationLock.throwIfAborted();
+      if (this.rustEvaluator?.options.force) {
+        throw new ServiceError(
+          ErrorCode.PSYNC_S1006,
+          'Received decoded row from source database that should be evaluated in Rust.'
+        );
+      }
+
       // No await or mutex is needed to append an input event. Flushes detach their
       // input before yielding, so preparation never reads this mutable buffer.
       // A full buffer still waits for preparation capacity, bounding read-ahead.
+      if (this.bufferRecord(record)) {
+        return await this.automaticFlush();
+      }
+      return null;
+    } catch (error) {
+      this.pipeline.fail(error);
+      throw error;
+    }
+  }
+
+  prepareUndecodedSave(format: unknown): ProcessUndecodedDocument | undefined {
+    if (format !== 'bson' || this.rustEvaluator == null) return;
+
+    return (record: storage.SaveUndecodedOptions) => this.saveUndecoded(record);
+  }
+
+  /**
+   * Like {@link save}, but for rows passed as raw BSON documents.
+   *
+   * These rows are evaluated in Rust once the batch is captured for a flush (see {@link takeBufferedInput}).
+   */
+  private async saveUndecoded(record: storage.SaveUndecodedOptions): Promise<storage.FlushedResult | null> {
+    try {
+      this.options.replicationLock.throwIfAborted();
       if (this.bufferRecord(record)) {
         return await this.automaticFlush();
       }
@@ -174,6 +209,13 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
   private takeBufferedInput(): OperationBatch | null {
     const input = this.batch;
     this.batch = null;
+    if (input != null && this.rustEvaluator != null && input.length > 0) {
+      // The batch is complete, so start evaluating undecoded rows in the background. This overlaps with waiting for
+      // the writer lock, the predecessor's publication and the source record lookup. prepareRows() awaits the results.
+      input.rustEvaluation = this.rustEvaluator.evaluate(input.batch);
+      // Failures are surfaced by prepareRows(). Avoid unhandled rejections if the input is abandoned before that.
+      input.rustEvaluation.catch(() => {});
+    }
     return input;
   }
 
@@ -628,6 +670,11 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
           records.set(op.internalBeforeKey, loaded.get(op.internalBeforeKey) ?? null);
         }
       }
+      if (input.rustEvaluation != null) {
+        // Rust is evaluating rows on a background thread, we need results as we start iterating over blocks.
+        using _rust = this.tracer.span('storage', 'wait_for_rust');
+        await input.rustEvaluation;
+      }
       let group: PersistedBatchV3 | null = this.createPersistedBatch(writtenSize);
       for (const op of block) {
         if (resumeBatch != null) {
@@ -915,7 +962,7 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
         .toArray();
 
       const candidateTables = candidateDocs.map((doc) =>
-        sourceTableFromDocument(doc, source.connectionTag, syncConfig, mapping, eventById)
+        sourceTableFromDocument(doc, source.connectionTag, syncConfig, mapping, eventById, this.options.rust ?? null)
       );
       const candidates = candidateTables.map((table) => table.clone());
       const resolution = await reconcile({ source, candidates });
@@ -935,7 +982,8 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
         mapping,
         desired: sourceTableDesiredResolution(syncConfig, source, mapping, eventById),
         sourceCompatibleTables: resolution.compatibleTables,
-        newTableSourceMetadata: resolution.newTableValues.sourceMetadata
+        newTableSourceMetadata: resolution.newTableValues.sourceMetadata,
+        rust: this.options.rust ?? null
       };
 
       // Plan record reuse, membership changes, creation, and removal.
@@ -973,7 +1021,7 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
       result = {
         tables: plan.tables,
         dropTables: plan.dropDocs.map((doc) =>
-          sourceTableFromDocument(doc, context.connectionTag, syncConfig, mapping, eventById)
+          sourceTableFromDocument(doc, context.connectionTag, syncConfig, mapping, eventById, context.rust)
         )
       };
     }, session);
@@ -996,7 +1044,8 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
       table.ref.connectionTag,
       this.sync_rules,
       this.mapping,
-      this.options.parsedSyncConfig.eventById
+      this.options.parsedSyncConfig.eventById,
+      this.options.rust ?? null
     );
   }
 

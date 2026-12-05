@@ -545,6 +545,8 @@ export class MongoSnapshotter {
       this.logger.warn(`Restarting snapshot of ${table.qualifiedName}: ${resume.discardedReason}`);
       at = 0;
     }
+    // When supported by the storage batch, pass raw BSON instead of decoding rows here.
+    const saveBson = batch.prepareUndecodedSave?.('bson');
     // Upper-bound lookups need a causal read at the resume LSN. After one times out, page the rest without bounds.
     let lookupsAvailable = !this.isDocumentDb && batch.resumeFromLsn != null;
     // Reuse known filtered estimates to avoid repeating expensive counts. Unknown totals (-1) can also represent
@@ -655,8 +657,18 @@ export class MongoSnapshotter {
           // Pre-fetch next batch, so that we can read and write concurrently
           nextChunkPromise = query.nextChunk();
           for (const buffer of docBatch) {
+            // These auto-flush when the batch reaches its size limit
+            if (saveBson != null) {
+              await saveBson({
+                tag: SaveOperationTag.INSERT,
+                sourceTable: table,
+                after: buffer,
+                afterReplicaId: this.sourceRowConverter.rawToReplica(buffer)
+              });
+              continue;
+            }
+
             const { row, replicaId } = this.sourceRowConverter.rawToSqliteRow(buffer);
-            // This auto-flushes when the batch reaches its size limit
             await batch.save({
               tag: SaveOperationTag.INSERT,
               sourceTable: table,

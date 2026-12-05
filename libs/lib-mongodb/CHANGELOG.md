@@ -1,5 +1,11 @@
 # @powersync/lib-service-mongodb
 
+## 0.6.39
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.8
+
 ## 0.6.38
 
 ### Patch Changes

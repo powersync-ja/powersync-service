@@ -23,6 +23,14 @@ impl NameMatcher {
             wildcard,
         }
     }
+
+    pub fn matches(&self, name: &str) -> bool {
+        if self.wildcard {
+            name.starts_with(&self.name)
+        } else {
+            self.name == name
+        }
+    }
 }
 
 impl<'a> Deserialize<'a> for NameMatcher {
@@ -52,6 +60,12 @@ pub struct TablePattern {
 
 impl TablePattern {
     pub const DEFAULT_TAG: &'static str = "default";
+
+    pub fn matches(&self, source: SourceTableRef) -> bool {
+        self.connection_tag == source.connection_tag
+            && self.schema.matches(source.schema)
+            && self.table.matches(source.name)
+    }
 }
 
 /// Reference to a source table associated with a replicated row.

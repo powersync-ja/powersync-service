@@ -96,7 +96,7 @@ impl Serialize for SqliteValue<'_> {
 }
 
 /// A SQLite value that's also a valid bucket parameter (not null and not a blob).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 #[repr(transparent)]
 pub struct Parameter<'a>(SqliteValue<'a>);
 
