@@ -10,6 +10,7 @@ pub mod binary;
 mod bool;
 pub mod cast;
 pub mod functions;
+pub mod json;
 pub mod table_valued;
 
 pub use bool::*;

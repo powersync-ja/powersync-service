@@ -198,7 +198,7 @@ pub fn hex_prefix<'a>(source: &str, alloc: &'a Bump) -> &'a [u8] {
 
     let mut bytes = Vec::with_capacity_in(source.len() / 2, alloc);
     // Non-ASCII characters are never valid hex digits, so operating on UTF-8 bytes is fine.
-    for pair in source.as_bytes().chunks_exact(2) {
+    for pair in source.as_bytes().as_chunks::<2>().0 {
         let (Some(high), Some(low)) = (hex_digit(pair[0]), hex_digit(pair[1])) else {
             break;
         };

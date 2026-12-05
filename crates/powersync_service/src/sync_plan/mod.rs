@@ -50,6 +50,7 @@
 //!  2. For parameters, the parameter's tag as well as input and output parameters.
 
 mod compatibility;
+mod date_time;
 mod deserialize;
 mod error;
 mod evaluation;

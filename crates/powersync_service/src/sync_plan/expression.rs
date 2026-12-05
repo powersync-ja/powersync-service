@@ -2,10 +2,7 @@ use std::{borrow::Cow, sync::Arc};
 
 use serde::{Deserialize, de::Error};
 
-use crate::sync_plan::{
-    SqliteValue,
-    operators::functions::{self},
-};
+use crate::sync_plan::{SqliteValue, operators::functions};
 
 /// An enumeration of all scalar SQL expressions supported by the sync service.
 ///
@@ -166,6 +163,7 @@ pub enum ScalarFunction {
     Instr,
     Length,
     Lower,
+    Substr,
     Substring,
     #[serde(rename = "typeof")]
     TypeOf,
@@ -188,6 +186,10 @@ pub enum ScalarFunction {
     StX,
     StY,
     PsJsonContains,
+    #[serde(rename = "->")]
+    JsonExtractJson,
+    #[serde(rename = "->>")]
+    JsonExtractSql,
 }
 
 impl ScalarFunction {
@@ -196,7 +198,7 @@ impl ScalarFunction {
             ScalarFunction::TypeOf => functions::fn_typeof,
             ScalarFunction::Upper => functions::upper,
             ScalarFunction::Lower => functions::lower,
-            ScalarFunction::Substring => functions::substring,
+            ScalarFunction::Substr | ScalarFunction::Substring => functions::substring,
             ScalarFunction::Length => functions::length,
             ScalarFunction::Hex => functions::hex,
             ScalarFunction::UuidBlob => functions::uuid_blob,
@@ -208,11 +210,17 @@ impl ScalarFunction {
             ScalarFunction::Instr => functions::instr,
             ScalarFunction::PsJsonContains => functions::ps_json_contains,
             ScalarFunction::JsonValid => functions::json_valid,
+            ScalarFunction::JsonExtract => functions::json_extract,
+            ScalarFunction::JsonExtractJson => functions::operator_extract_json,
+            ScalarFunction::JsonExtractSql => functions::operator_extract_sql,
+            ScalarFunction::JsonArrayLength => functions::json_array_length,
+            ScalarFunction::JsonKeys => functions::json_keys,
+            ScalarFunction::DateTime => functions::datetime,
+            ScalarFunction::UnixEpoch => functions::unixepoch,
             ScalarFunction::StAsText => functions::st_astext,
             ScalarFunction::StAsGeoJson => functions::st_as_geo_json,
             ScalarFunction::StX => functions::st_x,
             ScalarFunction::StY => functions::st_y,
-            _ => todo!("Scalar function {self:?} is not yet implemented"),
         }
     }
 }
