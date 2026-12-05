@@ -2,7 +2,8 @@ import {
   filterMongoReplicationStream,
   MongoReplicationFilterResult,
   MongoReplicationQueryProvider,
-  PostImagesOption
+  PostImagesOption,
+  singleSnapshotPartition
 } from '@module/index.js';
 import { mongo } from '@powersync/lib-service-mongodb';
 import { describe, expect, test } from 'vitest';
@@ -24,7 +25,7 @@ const CONFIG = /* yaml */ `
  * Required pre/post-images let the provider distinguish entries, exits and source deletes precisely.
  */
 const PROVIDER: MongoReplicationQueryProvider = {
-  getSnapshotFilter: () => ({ active: true }),
+  getSnapshotPartitions: async () => singleSnapshotPartition({ active: true }),
   openChangeStream: ({ open }) =>
     filterMongoReplicationStream({
       batches: open({ imageOptions: { fullDocumentBeforeChange: 'required' } }),
