@@ -1,14 +1,11 @@
 use base64::{EncodeSliceError, Engine, engine::general_purpose};
-use bumpalo::{
-    Bump,
-    collections::{String, Vec},
-};
+use bumpalo::collections::String;
 use geo_traits::{CoordTrait, GeometryTrait, GeometryType, PointTrait, to_geo::ToGeoGeometry};
 use geojson::GeoJson;
 use memchr::memmem;
 use serde::{
-    Deserializer,
-    de::{DeserializeSeed, IgnoredAny, SeqAccess, Visitor},
+    Deserializer, Serialize,
+    de::{IgnoredAny, SeqAccess, Visitor},
 };
 use uuid::Uuid;
 use wkb::reader::Wkb;
@@ -18,10 +15,12 @@ use super::cast::{cast_as_integer, cast_as_text};
 use crate::sync_plan::{
     EvaluationError,
     SqliteValue::{self, Blob, Float, Integer, Null, Text},
+    date_time::{FormatDate, ParsedDate, parse_date},
     evaluation::Frame,
     operators::{
         SQLITE_FALSE,
         cast::{cast_as_blob, hex_prefix},
+        json::{FrameJsonValue, JsonExtractOperator, JsonPath},
     },
     processor_group::Slot,
     sources::json::{ScalarSqliteValueOrText, SqliteValueFromJson},
@@ -136,7 +135,7 @@ pub fn ps_json_contains<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunction
 
 pub fn json_valid<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
     let Some(text) = slots
-        .get(0)
+        .first()
         .and_then(|slot| cast_as_text(frame[*slot], frame.arena))
     else {
         return Ok(SQLITE_FALSE);
@@ -146,45 +145,89 @@ pub fn json_valid<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult
     Ok(is_valid.into())
 }
 
-pub fn json_keys<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
-    let [json] = arguments("json_keys", slots, frame)?;
-    let Some(json) = cast_as_text(json, frame.arena) else {
+pub fn json_extract<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
+    JsonExtractOperator::Function.call(slots, frame)
+}
+
+pub fn operator_extract_json<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
+    JsonExtractOperator::ExtractJson.call(slots, frame)
+}
+
+pub fn operator_extract_sql<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
+    JsonExtractOperator::ExtractSql.call(slots, frame)
+}
+
+pub fn json_array_length<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
+    let (json, path) = match *slots {
+        [json] => (json, None),
+        [json, path] => (json, Some(path)),
+        _ => {
+            return Err(EvaluationError::ParameterCount {
+                name: "json_array_length",
+                expected: 2,
+                actual: slots.len(),
+            });
+        }
+    };
+
+    let Some(json) = cast_as_text(frame[json], frame.arena) else {
         return Ok(SqliteValue::null());
     };
-
-    struct CollectedKeys<'a> {
-        bump: &'a Bump,
-        keys_writer: serde_json::Serializer<Vec<'a, u8>>,
-    }
-
-    impl<'a> DeserializeSeed<'a> for CollectedKeys<'a> {
-        type Value = SqliteValue<'a>;
-
-        fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-        where
-            D: Deserializer<'a>,
-        {
-            deserializer.deserialize_map(visitor);
-
-            let keys = self.keys_writer.into_inner().into_bump_slice();
-            let keys = unsafe {
-                // SAFETY: We're writing a JSON array, which is valid utf8.
-                str::from_utf8_unchecked(keys)
-            };
-
-            Ok(SqliteValue::Text(keys))
-        }
-    }
-
-    let Some(text) = slots
-        .get(0)
-        .and_then(|slot| cast_as_text(frame[*slot], frame.arena))
-    else {
-        return Ok(SQLITE_FALSE);
+    let path = match path {
+        Some(path) => match cast_as_text(frame[path], frame.arena) {
+            Some(path) => Some(JsonPath::parse(
+                path,
+                frame.compatibility.fixed_json_extract,
+            )),
+            // When a path is given but not valid text, we return null instead of pretending the
+            // path doesn't exist.
+            None => return Ok(SqliteValue::null()),
+        },
+        None => None,
     };
 
-    let is_valid = serde_json::de::from_str::<IgnoredAny>(text).is_ok();
-    Ok(is_valid.into())
+    let mut parsed = frame.lookup_or_parse_json(json)?;
+    if let Some(path) = path {
+        parsed = path.extract(parsed).unwrap_or(&FrameJsonValue::Null);
+    }
+
+    Ok(SqliteValue::Integer(match parsed {
+        FrameJsonValue::Null => return Ok(SqliteValue::null()),
+        FrameJsonValue::Array(array) => array.len() as i64,
+        _ => 0,
+    }))
+}
+
+pub fn json_keys<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
+    let Some(json) = slots
+        .first()
+        .map(|s| frame[*s])
+        .and_then(|json| cast_as_text(json, frame.arena))
+    else {
+        return Ok(SqliteValue::null());
+    };
+    let json = frame.lookup_or_parse_json(json)?;
+
+    match json {
+        FrameJsonValue::Object(o) => {
+            struct SerializeKeys<'a>(&'a [(&'a str, FrameJsonValue<'a>)]);
+
+            impl<'a> Serialize for SerializeKeys<'a> {
+                fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+                where
+                    S: serde::Serializer,
+                {
+                    serializer.collect_seq(self.0.iter().map(|(k, _)| k))
+                }
+            }
+
+            Ok(SqliteValue::json_text(frame.arena, SerializeKeys(o))?)
+        }
+        FrameJsonValue::Array(_) => {
+            Err(EvaluationError::Other("Cannot call json_keys on an array"))
+        }
+        _ => Err(EvaluationError::Other("Cannot call json_keys on a scalar")),
+    }
 }
 
 /// `substring(value, start, length?)`.
@@ -330,7 +373,7 @@ pub fn coalesce<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'
         }
     }
 
-    return Ok(SqliteValue::null());
+    Ok(SqliteValue::null())
 }
 
 pub fn iif<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
@@ -342,7 +385,7 @@ pub fn iif<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
     }
 
     Ok(or_else
-        .get(0)
+        .first()
         .map(|s| frame[*s])
         .unwrap_or(SqliteValue::null()))
 }
@@ -364,6 +407,29 @@ pub fn instr<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> 
         };
 
     Ok(Integer(position.map(|pos| pos + 1).unwrap_or(0) as i64))
+}
+
+pub fn datetime<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
+    let Some(ParsedDate { value, subsecond }) = parse_date(slots, frame)? else {
+        return Ok(SqliteValue::null());
+    };
+
+    let text = bumpalo::format!(in frame.arena, "{}", FormatDate { time: value, separator: ' ', include_millis: subsecond, utc_suffix: false, expanded_negative_years: false });
+    Ok(SqliteValue::Text(text.into_bump_str()))
+}
+
+pub fn unixepoch<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
+    let Some(ParsedDate { value, subsecond }) = parse_date(slots, frame)? else {
+        return Ok(SqliteValue::null());
+    };
+
+    let seconds_since_epoch = value.unix_timestamp();
+    Ok(if subsecond {
+        let fraction = value.nanosecond() as f64 / 1e9;
+        SqliteValue::Float((seconds_since_epoch as f64) + fraction)
+    } else {
+        SqliteValue::Integer(seconds_since_epoch)
+    })
 }
 
 pub fn st_as_geo_json<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> {
@@ -436,7 +502,7 @@ fn parse_geometry<'a>(
 
 /// Reads the values of `N` argument slots, or fails if the function was called with a different
 /// amount of arguments.
-fn arguments<'a, const N: usize>(
+pub(super) fn arguments<'a, const N: usize>(
     name: &'static str,
     slots: &[Slot],
     frame: &Frame<'a>,
@@ -456,29 +522,10 @@ fn arguments<'a, const N: usize>(
 mod test {
     use bumpalo::Bump;
 
-    use super::{ScalarFunctionImpl, ps_json_contains, upper};
+    use super::upper;
     use crate::sync_plan::{
-        CompatibilityContext, EvaluationError, SqliteValue, evaluation::Frame,
-        processor_group::Slot,
+        CompatibilityContext, EvaluationError, evaluation::Frame, processor_group::Slot,
     };
-
-    /// Calls a function with the given arguments, returning the result formatted with [Debug] so
-    /// that it doesn't borrow from the frame.
-    fn call(function: ScalarFunctionImpl, args: &[SqliteValue]) -> String {
-        let arena = Bump::new();
-        let compatibility = CompatibilityContext::default();
-        let mut frame = Frame::new(&arena, &compatibility, args.len() as u32, 0);
-
-        let slots: Vec<Slot> = (0..args.len() as u32).map(Slot::Input).collect();
-        for (slot, arg) in slots.iter().zip(args) {
-            frame[*slot] = match *arg {
-                SqliteValue::Text(text) => SqliteValue::Text(arena.alloc_str(text)),
-                other => other,
-            };
-        }
-
-        format!("{:?}", function(&slots, &frame))
-    }
 
     #[test]
     fn checks_argument_count() {
@@ -495,26 +542,5 @@ mod test {
                 actual: 2
             }
         ));
-    }
-
-    #[test]
-    fn ps_json_contains_errors() {
-        use SqliteValue::*;
-
-        for array in [
-            Text("{}"),
-            Text("1"),
-            Text("[1,"),
-            Text("[1] x"),
-            Integer(1),
-        ] {
-            assert!(
-                call(ps_json_contains, &[Integer(1), array]).starts_with("Err("),
-                "{array:?}"
-            );
-        }
-
-        // Invalid JSON is reported even after a match.
-        assert!(call(ps_json_contains, &[Integer(1), Text("[1, ]")]).starts_with("Err("));
     }
 }

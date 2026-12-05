@@ -19,7 +19,7 @@ string-interner = { version = "0.20", default-features = false, features = ["std
 thiserror = "2"
 bson = { workspace = true }
 ryu-js = "1.0.4"
-time = { version = "0.3", features = ["large-dates"] }
+time = { version = "0.3", features = ["large-dates", "macros", "parsing"] }
 base64 = "0.22"
 uuid = "1"
 memchr = "2"
@@ -27,6 +27,7 @@ geo-traits = "0.3"
 geojson = "1"
 wkb = "0.9"
 wkt = "0.15"
+arraydeque = "0.5"
 
 [dev-dependencies]
 bson = { version = "3.1.0", features = ["serde"] }

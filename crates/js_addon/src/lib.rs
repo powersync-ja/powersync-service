@@ -157,7 +157,7 @@ pub fn test_evaluate_scalar<'env>(
     for (column_name, slot) in &group.input_columns {
         let key = group.interner.resolve(*column_name).unwrap();
         if let Some(value) = row.get::<Unknown<'env>>(key)? {
-            let value = js_to_sqlite_value(key, value, &program.frame.arena)?;
+            let value = js_to_sqlite_value(key, value, program.frame.arena)?;
             program.frame[*slot] = value;
         }
     }

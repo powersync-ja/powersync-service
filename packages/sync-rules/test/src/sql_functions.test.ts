@@ -1,9 +1,10 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect } from 'vitest';
 import {
   CompatibilityContext,
   CompatibilityEdition,
   generateSqlFunctions,
   cast as jsCast,
+  SqlFunction,
   SqliteValue
 } from '../../src/index.js';
 import { CastExpression } from '../../src/sync_plan/expression.js';
@@ -14,8 +15,24 @@ const fn = compatibilityFunctions.callable;
 
 const functionTest = evaluateWithRustTest.extend('functions', ({ rustEvaluator }) => {
   return {
-    generateFunction(name: keyof typeof fn) {
-      const jsImpl = fn[name];
+    generateFunction(
+      name: keyof typeof fn | '->' | '->>',
+      context = CompatibilityContext.FULL_BACKWARDS_COMPATIBILITY
+    ) {
+      const { callable, operatorJsonExtractJson, operatorJsonExtractSql } = generateSqlFunctions(context);
+
+      let jsImpl: SqlFunction['call'];
+      switch (name) {
+        case '->':
+          jsImpl = operatorJsonExtractJson.call.bind(operatorJsonExtractJson);
+          break;
+        case '->>':
+          jsImpl = operatorJsonExtractSql.call.bind(operatorJsonExtractSql);
+          break;
+        default:
+          jsImpl = callable[name];
+      }
+
       return function (...args: SqliteValue[]): SqliteValue {
         const namedArgs: [string, SqliteValue][] = args.map((e, i) => [i.toString(), e]);
 
@@ -25,7 +42,8 @@ const functionTest = evaluateWithRustTest.extend('functions', ({ rustEvaluator }
             function: name,
             parameters: namedArgs.map(([name, _]) => ({ type: 'data', source: { column: name } }))
           },
-          Object.fromEntries(namedArgs)
+          Object.fromEntries(namedArgs),
+          context
         );
         const js = jsImpl(...args);
 
@@ -51,84 +69,90 @@ const functionTest = evaluateWithRustTest.extend('functions', ({ rustEvaluator }
 });
 
 describe('SQL functions', () => {
-  test('json extract', () => {
-    expect(fn.json_extract(JSON.stringify({ foo: 'bar' }), '$.foo')).toEqual('bar');
-    expect(fn.json_extract(JSON.stringify({ foo: 42 }), '$.foo')).toEqual(42n);
-    expect(fn.json_extract(JSON.stringify({ foo: true }), '$.foo')).toEqual(1n);
-    expect(fn.json_extract(`{"foo": 42.0}`, '$.foo')).toEqual(42.0);
-    expect(fn.json_extract(JSON.stringify({ foo: 42 }), '$.bar.baz')).toEqual(null);
-    expect(fn.json_extract(JSON.stringify({ foo: 42 }), '$')).toEqual('{"foo":42}');
-    expect(fn.json_extract(`{"foo": 42.0}`, '$')).toEqual('{"foo":42.0}');
-    expect(fn.json_extract(`{"foo": true}`, '$')).toEqual('{"foo":true}');
+  functionTest('json extract', ({ functions }) => {
+    const json_extract = functions.generateFunction('json_extract');
+    expect(json_extract(JSON.stringify({ foo: 'bar' }), '$.foo')).toEqual('bar');
+    expect(json_extract(JSON.stringify({ foo: 42 }), '$.foo')).toEqual(42n);
+    expect(json_extract(JSON.stringify({ foo: true }), '$.foo')).toEqual(1n);
+    expect(json_extract(`{"foo": 42.0}`, '$.foo')).toEqual(42.0);
+    expect(json_extract(JSON.stringify({ foo: 42 }), '$.bar.baz')).toEqual(null);
+    expect(json_extract(JSON.stringify({ foo: 42 }), '$')).toEqual('{"foo":42}');
+    expect(json_extract(`{"foo": 42.0}`, '$')).toEqual('{"foo":42.0}');
+    expect(json_extract(`{"foo": true}`, '$')).toEqual('{"foo":true}');
     // SQLite gives null instead of 'null'. We should match that, but it's a breaking change.
-    expect(fn.json_extract(`{"foo": null}`, '$.foo')).toEqual('null');
+    expect(json_extract(`{"foo": null}`, '$.foo')).toEqual('null');
     // Matches SQLite
-    expect(fn.json_extract(`{}`, '$.foo')).toBeNull();
+    expect(json_extract(`{}`, '$.foo')).toBeNull();
   });
 
-  test('->>', () => {
-    const jsonExtract = compatibilityFunctions.jsonExtract;
+  functionTest('->>', ({ functions }) => {
+    const extract = functions.generateFunction('->>');
 
-    expect(jsonExtract(JSON.stringify({ foo: 'bar' }), '$.foo', '->>')).toEqual('bar');
-    expect(jsonExtract(JSON.stringify({ foo: 42 }), '$.foo', '->>')).toEqual(42n);
-    expect(jsonExtract(`{"foo": 42.0}`, '$.foo', '->>')).toEqual(42.0);
-    expect(jsonExtract(JSON.stringify({ foo: 'bar' }), 'foo', '->>')).toEqual('bar');
-    expect(jsonExtract(JSON.stringify({ foo: 42 }), 'foo', '->>')).toEqual(42n);
-    expect(jsonExtract(`{"foo": 42.0}`, 'foo', '->>')).toEqual(42.0);
-    expect(jsonExtract(`{"foo": 42.0}`, '$', '->>')).toEqual(`{"foo":42.0}`);
-    expect(jsonExtract(`{"foo": true}`, '$.foo', '->>')).toEqual(1n);
+    expect(extract(JSON.stringify({ foo: 'bar' }), '$.foo')).toEqual('bar');
+    expect(extract(JSON.stringify({ foo: 42 }), '$.foo')).toEqual(42n);
+    expect(extract(`{"foo": 42.0}`, '$.foo')).toEqual(42.0);
+    expect(extract(JSON.stringify({ foo: 'bar' }), 'foo')).toEqual('bar');
+    expect(extract(JSON.stringify({ foo: 42 }), 'foo')).toEqual(42n);
+    expect(extract(`{"foo": 42.0}`, 'foo')).toEqual(42.0);
+    expect(extract(`{"foo": 42.0}`, '$')).toEqual(`{"foo":42.0}`);
+    expect(extract(`{"foo": true}`, '$.foo')).toEqual(1n);
     // SQLite gives null instead of 'null'. We should match that, but it's a breaking change.
-    expect(jsonExtract(`{"foo": null}`, '$.foo', '->>')).toEqual('null');
+    expect(extract(`{"foo": null}`, '$.foo')).toEqual('null');
     // Matches SQLite
-    expect(jsonExtract(`{}`, '$.foo', '->>')).toBeNull();
+    expect(extract(`{}`, '$.foo')).toBeNull();
   });
 
-  test('->', () => {
-    const jsonExtract = compatibilityFunctions.jsonExtract;
+  functionTest('->', ({ functions }) => {
+    const extract = functions.generateFunction('->');
 
-    expect(jsonExtract(JSON.stringify({ foo: 'bar' }), '$.foo', '->')).toEqual('"bar"');
-    expect(jsonExtract(JSON.stringify({ foo: 42 }), '$.foo', '->')).toEqual('42');
-    expect(jsonExtract(`{"foo": 42.0}`, '$.foo', '->')).toEqual('42.0');
-    expect(jsonExtract(JSON.stringify({ foo: 'bar' }), 'foo', '->')).toEqual('"bar"');
-    expect(jsonExtract(JSON.stringify({ foo: 42 }), 'foo', '->')).toEqual('42');
-    expect(jsonExtract(JSON.stringify({ foo: 42 }), 'bar', '->')).toBeNull();
-    expect(jsonExtract(`{"foo": 42.0}`, 'foo', '->')).toEqual('42.0');
-    expect(jsonExtract(`{"foo": 42.0}`, '$', '->')).toEqual(`{"foo":42.0}`);
-    expect(jsonExtract(`{"foo": true}`, '$.foo', '->')).toEqual('true');
+    expect(extract(JSON.stringify({ foo: 'bar' }), '$.foo')).toEqual('"bar"');
+    expect(extract(JSON.stringify({ foo: 42 }), '$.foo')).toEqual('42');
+    expect(extract(`{"foo": 42.0}`, '$.foo')).toEqual('42.0');
+    expect(extract(JSON.stringify({ foo: 'bar' }), 'foo')).toEqual('"bar"');
+    expect(extract(JSON.stringify({ foo: 42 }), 'foo')).toEqual('42');
+    expect(extract(JSON.stringify({ foo: 42 }), 'bar')).toBeNull();
+    expect(extract(`{"foo": 42.0}`, 'foo')).toEqual('42.0');
+    expect(extract(`{"foo": 42.0}`, '$')).toEqual(`{"foo":42.0}`);
+    expect(extract(`{"foo": true}`, '$.foo')).toEqual('true');
     // SQLite gives 'null' instead of null. We should match that, but it's a breaking change.
-    expect(jsonExtract(`{"foo": null}`, '$.foo', '->')).toBeNull();
+    expect(extract(`{"foo": null}`, '$.foo')).toBeNull();
     // Matches SQLite
-    expect(jsonExtract(`{}`, '$.foo', '->')).toBeNull();
+    expect(extract(`{}`, '$.foo')).toBeNull();
   });
 
-  test('fixed json extract', () => {
-    const { jsonExtract, callable } = generateSqlFunctions(
-      new CompatibilityContext({ edition: CompatibilityEdition.SYNC_STREAMS })
-    );
+  functionTest('fixed json extract', ({ functions }) => {
+    const context = new CompatibilityContext({ edition: CompatibilityEdition.SYNC_STREAMS });
+    const json_extract = functions.generateFunction('json_extract', context);
+    const extractJson = functions.generateFunction('->', context);
+    const extractSql = functions.generateFunction('->>', context);
 
-    expect(callable.json_extract(`{"foo": null}`, '$.foo')).toBeNull();
-    expect(jsonExtract(`{"foo": null}`, '$.foo', '->>')).toBeNull();
+    expect(json_extract(`{"foo": null}`, '$.foo')).toBeNull();
+    expect(extractSql(`{"foo": null}`, '$.foo')).toBeNull();
 
-    expect(jsonExtract(`{"foo": null}`, '$.foo', '->')).toStrictEqual('null');
-    expect(jsonExtract(`{"foo": null}`, '$.bar', '->')).toBeNull();
+    expect(extractJson(`{"foo": null}`, '$.foo')).toStrictEqual('null');
+    expect(extractJson(`{"foo": null}`, '$.bar')).toBeNull();
   });
 
-  test('json_array_length', () => {
-    expect(fn.json_array_length(`[1,2,3,4]`)).toEqual(4n);
-    expect(fn.json_array_length(`[1,2,3,4]`, '$')).toEqual(4n);
-    expect(fn.json_array_length(`[1,2,3,4]`, '$.a')).toEqual(null);
-    expect(fn.json_array_length(`{"a":[1,2,3,4]}`, '$.a')).toEqual(4n);
-    expect(fn.json_array_length(`{"a":[1,2,3,4]}`)).toEqual(0n);
+  functionTest('json_array_length', ({ functions }) => {
+    const json_array_length = functions.generateFunction('json_array_length');
+
+    expect(json_array_length(`[1,2,3,4]`)).toEqual(4n);
+    expect(json_array_length(`[1,2,3,4]`, '$')).toEqual(4n);
+    expect(json_array_length(`[1,2,3,4]`, '$.a')).toEqual(null);
+    expect(json_array_length(`{"a":[1,2,3,4]}`, '$.a')).toEqual(4n);
+    expect(json_array_length(`{"a":[1,2,3,4]}`)).toEqual(0n);
   });
 
-  test('json_keys', () => {
-    expect(fn.json_keys(`{"a": 1, "b": "2", "0": "test", "c": {"d": "e"}}`)).toEqual(`["0","a","b","c"]`);
-    expect(fn.json_keys(`{}`)).toEqual(`[]`);
-    expect(fn.json_keys(null)).toEqual(null);
-    expect(fn.json_keys()).toEqual(null);
-    expect(() => fn.json_keys(`{"a": 1, "a": 2}`)).toThrow();
-    expect(() => fn.json_keys(`[1,2,3]`)).toThrow();
-    expect(() => fn.json_keys(3)).toThrow();
+  functionTest('json_keys', ({ functions }) => {
+    const json_keys = functions.generateFunction('json_keys');
+
+    expect(json_keys(`{"a": 1, "b": "2", "0": "test", "c": {"d": "e"}}`)).toEqual(`["0","a","b","c"]`);
+    expect(json_keys(`{}`)).toEqual(`[]`);
+    expect(json_keys(null)).toEqual(null);
+    expect(json_keys()).toEqual(null);
+    expect(() => json_keys(`{"a": 1, "a": 2}`)).toThrow();
+    expect(() => json_keys(`[1,2,3]`)).toThrow();
+    expect(() => json_keys(3)).toThrow();
   });
 
   functionTest('json_valid', ({ functions }) => {
@@ -303,82 +327,86 @@ describe('SQL functions', () => {
     expect(cast('abc', 'blob')).toEqual(Uint8Array.of(0x61, 0x62, 0x63));
   });
 
-  test('unixepoch', () => {
+  functionTest('unixepoch', ({ functions }) => {
+    const unixepoch = functions.generateFunction('unixepoch');
+
     // Differences from SQLite
     // These versions are not supported
-    expect(fn.unixepoch()).toEqual(null);
-    expect(fn.unixepoch('now')).toEqual(null);
-    expect(fn.unixepoch('2023-06-28 14:12', 'auto')).toEqual(null);
+    expect(unixepoch()).toEqual(null);
+    expect(unixepoch('now')).toEqual(null);
+    expect(unixepoch('2023-06-28 14:12', 'auto')).toEqual(null);
 
     // Same as SQLite
-    expect(fn.unixepoch('2023-06-28 14:12')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28 14:12:00')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28 14:12:00+00:00')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28 14:12:00Z')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28 14:12:00.999')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28 14:12:00.999Z')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28T14:12:00.999Z')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28T14:12:00+00:00')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28T14:12+00:00')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28T16:12+02:00')).toEqual(1687961520n);
-    expect(fn.unixepoch('2023-06-28T16:12+02')).toEqual(null);
-    expect(fn.unixepoch('2023-06-28')).toEqual(1687910400n);
-    expect(fn.unixepoch('0000-01-01T00:00')).toEqual(-62167219200n);
-    expect(fn.unixepoch('3000-01-01T00:00')).toEqual(32503680000n);
-    expect(fn.unixepoch('2023')).toEqual(-210691972800n);
-    expect(fn.unixepoch('2023.')).toEqual(-210691972800n);
-    expect(fn.unixepoch('2023.123')).toEqual(-210691962173n);
-    expect(fn.unixepoch(2023)).toEqual(-210691972800n);
-    expect(fn.unixepoch(2023n)).toEqual(-210691972800n);
-    expect(fn.unixepoch(2023.123)).toEqual(-210691962173n);
-    expect(fn.unixepoch(1687961520n, 'unixepoch')).toEqual(1687961520n);
-    expect(fn.unixepoch(1687961520, 'unixepoch')).toEqual(1687961520n);
-    expect(fn.unixepoch(1687961520.567, 'unixepoch')).toEqual(1687961520n);
-    expect(fn.unixepoch(1687961520.567, 'unixepoch', 'subsec')).toEqual(1687961520.567);
-    expect(fn.unixepoch(1687961520.567, 'unixepoch', 'subsecond')).toEqual(1687961520.567);
+    expect(unixepoch('2023-06-28 14:12')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28 14:12:00')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28 14:12:00+00:00')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28 14:12:00Z')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28 14:12:00.999')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28 14:12:00.999Z')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28T14:12:00.999Z')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28T14:12:00+00:00')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28T14:12+00:00')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28T16:12+02:00')).toEqual(1687961520n);
+    expect(unixepoch('2023-06-28T16:12+02')).toEqual(null);
+    expect(unixepoch('2023-06-28')).toEqual(1687910400n);
+    expect(unixepoch('0000-01-01T00:00')).toEqual(-62167219200n);
+    expect(unixepoch('3000-01-01T00:00')).toEqual(32503680000n);
+    expect(unixepoch('2023')).toEqual(-210691972800n);
+    expect(unixepoch('2023.')).toEqual(-210691972800n);
+    expect(unixepoch('2023.123')).toEqual(-210691962173n);
+    expect(unixepoch(2023)).toEqual(-210691972800n);
+    expect(unixepoch(2023n)).toEqual(-210691972800n);
+    expect(unixepoch(2023.123)).toEqual(-210691962173n);
+    expect(unixepoch(1687961520n, 'unixepoch')).toEqual(1687961520n);
+    expect(unixepoch(1687961520, 'unixepoch')).toEqual(1687961520n);
+    expect(unixepoch(1687961520.567, 'unixepoch')).toEqual(1687961520n);
+    expect(unixepoch(1687961520.567, 'unixepoch', 'subsec')).toEqual(1687961520.567);
+    expect(unixepoch(1687961520.567, 'unixepoch', 'subsecond')).toEqual(1687961520.567);
 
-    expect(fn.unixepoch('2023-06-28 14:12:00.999', 'subsec')).toEqual(1687961520.999);
-    expect(fn.unixepoch('2023-06-28 14:12:00.999', 'subsecond')).toEqual(1687961520.999);
-    expect(fn.unixepoch('2023-06-28 14:12:00.0', 'subsecond')).toEqual(1687961520.0);
+    expect(unixepoch('2023-06-28 14:12:00.999', 'subsec')).toEqual(1687961520.999);
+    expect(unixepoch('2023-06-28 14:12:00.999', 'subsecond')).toEqual(1687961520.999);
+    expect(unixepoch('2023-06-28 14:12:00.0', 'subsecond')).toEqual(1687961520.0);
   });
 
-  test('datetime', () => {
+  functionTest('datetime', ({ functions }) => {
+    const datetime = functions.generateFunction('datetime');
+
     // Differences from SQLite
     // These versions are not supported
-    expect(fn.datetime()).toEqual(null);
-    expect(fn.datetime('now')).toEqual(null);
-    expect(fn.datetime('2023-06-28 14:12', 'auto')).toEqual(null);
+    expect(datetime()).toEqual(null);
+    expect(datetime('now')).toEqual(null);
+    expect(datetime('2023-06-28 14:12', 'auto')).toEqual(null);
 
     // Same as SQLite
-    expect(fn.datetime('2023-06-28 14:12')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28 14:12:00')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28 14:12:00+00:00')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28 14:12:00Z')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28 14:12:00.999')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28 14:12:00.999Z')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28T14:12:00.999Z')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28T14:12:00+00:00')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28T14:12+00:00')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28T16:12+02:00')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime('2023-06-28T16:12+02')).toEqual(null);
-    expect(fn.datetime('2023-06-28')).toEqual('2023-06-28 00:00:00');
-    expect(fn.datetime('0000-01-01T00:00')).toEqual('0000-01-01 00:00:00');
-    expect(fn.datetime('3000-01-01T00:00')).toEqual('3000-01-01 00:00:00');
-    expect(fn.datetime('2023')).toEqual('-4707-06-08 12:00:00');
-    expect(fn.datetime('2023.')).toEqual('-4707-06-08 12:00:00');
-    expect(fn.datetime('2023.123')).toEqual('-4707-06-08 14:57:07');
-    expect(fn.datetime(2023)).toEqual('-4707-06-08 12:00:00');
-    expect(fn.datetime(2023n)).toEqual('-4707-06-08 12:00:00');
-    expect(fn.datetime(2023.123)).toEqual('-4707-06-08 14:57:07');
-    expect(fn.datetime(1687961520n, 'unixepoch')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime(1687961520, 'unixepoch')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime(1687961520.567, 'unixepoch')).toEqual('2023-06-28 14:12:00');
-    expect(fn.datetime(1687961520.567, 'unixepoch', 'subsec')).toEqual('2023-06-28 14:12:00.567');
-    expect(fn.datetime(1687961520.567, 'unixepoch', 'subsecond')).toEqual('2023-06-28 14:12:00.567');
+    expect(datetime('2023-06-28 14:12')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28 14:12:00')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28 14:12:00+00:00')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28 14:12:00Z')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28 14:12:00.999')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28 14:12:00.999Z')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28T14:12:00.999Z')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28T14:12:00+00:00')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28T14:12+00:00')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28T16:12+02:00')).toEqual('2023-06-28 14:12:00');
+    expect(datetime('2023-06-28T16:12+02')).toEqual(null);
+    expect(datetime('2023-06-28')).toEqual('2023-06-28 00:00:00');
+    expect(datetime('0000-01-01T00:00')).toEqual('0000-01-01 00:00:00');
+    expect(datetime('3000-01-01T00:00')).toEqual('3000-01-01 00:00:00');
+    expect(datetime('2023')).toEqual('-4707-06-08 12:00:00');
+    expect(datetime('2023.')).toEqual('-4707-06-08 12:00:00');
+    expect(datetime('2023.123')).toEqual('-4707-06-08 14:57:07');
+    expect(datetime(2023)).toEqual('-4707-06-08 12:00:00');
+    expect(datetime(2023n)).toEqual('-4707-06-08 12:00:00');
+    expect(datetime(2023.123)).toEqual('-4707-06-08 14:57:07');
+    expect(datetime(1687961520n, 'unixepoch')).toEqual('2023-06-28 14:12:00');
+    expect(datetime(1687961520, 'unixepoch')).toEqual('2023-06-28 14:12:00');
+    expect(datetime(1687961520.567, 'unixepoch')).toEqual('2023-06-28 14:12:00');
+    expect(datetime(1687961520.567, 'unixepoch', 'subsec')).toEqual('2023-06-28 14:12:00.567');
+    expect(datetime(1687961520.567, 'unixepoch', 'subsecond')).toEqual('2023-06-28 14:12:00.567');
 
-    expect(fn.datetime('2023-06-28 14:12:00.999', 'subsec')).toEqual('2023-06-28 14:12:00.999');
-    expect(fn.datetime('2023-06-28 14:12:00.999', 'subsecond')).toEqual('2023-06-28 14:12:00.999');
-    expect(fn.datetime('2023-06-28 14:12:00.0', 'subsecond')).toEqual('2023-06-28 14:12:00.000');
+    expect(datetime('2023-06-28 14:12:00.999', 'subsec')).toEqual('2023-06-28 14:12:00.999');
+    expect(datetime('2023-06-28 14:12:00.999', 'subsecond')).toEqual('2023-06-28 14:12:00.999');
+    expect(datetime('2023-06-28 14:12:00.0', 'subsecond')).toEqual('2023-06-28 14:12:00.000');
   });
 
   functionTest('instr', ({ functions }) => {
