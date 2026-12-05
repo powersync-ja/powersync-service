@@ -29,7 +29,8 @@ export interface MongoReplicationQueryProviderContext {
 export interface MongoSnapshotPartition {
   /**
    * Stable identifier recorded in snapshot resume keys. The snapshotter treats it as opaque, but it must be unique
-   * within the plan and must not contain NUL characters, since resume keys store it as a BSON field name.
+   * within the plan, must not contain NUL characters and must not be `__proto__`, since resume keys store it as a
+   * BSON field name.
    */
   id: string;
   /**
@@ -128,9 +129,10 @@ export function assertSnapshotPartitionPlan(plan: MongoSnapshotPartitionPlan): v
   }
   const ids = new Set<string>();
   for (const { id } of plan.partitions) {
-    if (id.includes('\0') || ids.has(id)) {
+    // Assigning `__proto__` on a plain object sets its prototype instead of a key, so the resume key would drop it.
+    if (id.includes('\0') || id == '__proto__' || ids.has(id)) {
       throw new ReplicationAssertionError(
-        `Snapshot partition plan ${JSON.stringify(plan.fingerprint)} has a duplicate partition ID or one containing a NUL character: ${JSON.stringify(id)}`
+        `Snapshot partition plan ${JSON.stringify(plan.fingerprint)} has a duplicate or invalid partition ID: ${JSON.stringify(id)}`
       );
     }
     ids.add(id);

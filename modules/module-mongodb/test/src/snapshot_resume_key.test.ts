@@ -100,7 +100,8 @@ describe('snapshot resume keys', () => {
   test.each([
     { label: 'no partitions', ids: [] },
     { label: 'duplicate partition IDs', ids: ['a', 'a'] },
-    { label: 'a partition ID containing a NUL character', ids: ['a', 'b\0c'] }
+    { label: 'a partition ID containing a NUL character', ids: ['a', 'b\0c'] },
+    { label: 'a __proto__ partition ID', ids: ['a', '__proto__'] }
   ])('rejects plans with $label', ({ ids }) => {
     const plan = { fingerprint: 'plan-v1', partitions: ids.map((id) => ({ id, filter: null })) };
     expect(() => assertSnapshotPartitionPlan(plan)).toThrow();
