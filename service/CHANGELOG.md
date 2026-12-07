@@ -1,5 +1,21 @@
 # @powersync/service-image
 
+## 1.31.1
+
+### Patch Changes
+
+- Updated dependencies [a9ad985]
+- Updated dependencies [a9ad985]
+  - @powersync/service-module-mongodb@0.23.0
+  - @powersync/service-core@1.31.1
+  - @powersync/service-module-convex@0.4.13
+  - @powersync/service-module-core@0.3.8
+  - @powersync/service-module-mongodb-storage@0.27.1
+  - @powersync/service-module-mssql@0.10.14
+  - @powersync/service-module-mysql@0.16.14
+  - @powersync/service-module-postgres@0.23.13
+  - @powersync/service-module-postgres-storage@0.19.13
+
 ## 1.31.0
 
 ### Minor Changes

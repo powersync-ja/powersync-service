@@ -1,5 +1,16 @@
 # @powersync/service-module-mongodb
 
+## 0.23.0
+
+### Minor Changes
+
+- a9ad985: Allow MongoDB replication query providers to split a table snapshot into partitions, each paged in `_id` order and resumable. Providers implement `getSnapshotPartitions` in place of `getSnapshotFilter`, and the new `estimateSnapshotCount` for progress counts; the exported `estimateDefaultSnapshotCount` gives the default behaviour. This lets a filter such as a large `$in` be read in smaller batches of values, each served efficiently by an index such as `{ store_id: 1, _id: 1 }`.
+
+### Patch Changes
+
+- a9ad985: Stop paging a bounded MongoDB snapshot query once it reaches the upper bound, instead of running one more query that returns nothing. Filtered snapshots that use an upper bound on the highest matching `_id` now finish their range after the page containing that document.
+  - @powersync/service-core@1.31.1
+
 ## 0.22.9
 
 ### Patch Changes

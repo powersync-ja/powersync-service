@@ -1,5 +1,11 @@
 # @powersync/service-module-mysql
 
+## 0.16.14
+
+### Patch Changes
+
+- @powersync/service-core@1.31.1
+
 ## 0.16.13
 
 ### Patch Changes

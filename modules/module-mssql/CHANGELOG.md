@@ -1,5 +1,11 @@
 # @powersync/service-module-mssql
 
+## 0.10.14
+
+### Patch Changes
+
+- @powersync/service-core@1.31.1
+
 ## 0.10.13
 
 ### Patch Changes

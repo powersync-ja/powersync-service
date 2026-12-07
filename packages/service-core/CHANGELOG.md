@@ -1,5 +1,7 @@
 # @powersync/service-core
 
+## 1.31.1
+
 ## 1.31.0
 
 ### Minor Changes

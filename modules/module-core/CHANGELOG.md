@@ -1,5 +1,11 @@
 # @powersync/service-module-core
 
+## 0.3.8
+
+### Patch Changes
+
+- @powersync/service-core@1.31.1
+
 ## 0.3.7
 
 ### Patch Changes
