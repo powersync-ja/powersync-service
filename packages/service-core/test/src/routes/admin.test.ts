@@ -1,8 +1,17 @@
-import { BasicRouterRequest, Context, JwtPayload, ParsedSyncConfigSet, storage } from '@/index.js';
+import {
+  BasicRouterRequest,
+  Context,
+  JwtPayload,
+  KeyStore,
+  ParsedSyncConfigSet,
+  StaticKeyCollector,
+  storage
+} from '@/index.js';
 import { ErrorCode, logger } from '@powersync/lib-services-framework';
 import { PrecompiledSyncConfig, parseSyncConfig } from '@powersync/service-sync-rules';
+import * as jose from 'jose';
 import { describe, expect, it, vi } from 'vitest';
-import { diagnostics, reprocess, validate } from '../../../src/routes/endpoints/admin.js';
+import { diagnostics, reprocess, validate, validateToken } from '../../../src/routes/endpoints/admin.js';
 import { deploySyncRules, reprocessSyncRules, validateSyncRules } from '../../../src/routes/endpoints/sync-rules.js';
 import { mockServiceContext } from './mocks.js';
 
@@ -444,6 +453,48 @@ streams:
 
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Sync Rules (`bucket_definitions`) are deprecated'));
       warnSpy.mockRestore();
+    });
+  });
+
+  describe('validate-token', () => {
+    const key: jose.JWK = {
+      kid: 'k1',
+      alg: 'HS256',
+      kty: 'oct',
+      k: Buffer.from('mysecret1', 'utf-8').toString('base64url')
+    };
+
+    async function validateTokenWithKid(kid: string) {
+      const context = makeContext();
+      Object.assign(context.service_context.configuration, {
+        client_keystore: new KeyStore(await StaticKeyCollector.importKeys([key])),
+        jwt_audiences: ['tests'],
+        token_max_expiration: '1d'
+      });
+      const token = await new jose.SignJWT({})
+        .setProtectedHeader({ alg: 'HS256', kid })
+        .setSubject('user-1')
+        .setIssuedAt()
+        .setAudience('tests')
+        .setExpirationTime('5m')
+        .sign(await jose.importJWK(key));
+      return validateToken.handler({ context, request, params: { token } });
+    }
+
+    it('returns valid for a working token', async () => {
+      expect(await validateTokenWithKid('k1')).toEqual({ valid: true, user_id: 'user-1' });
+    });
+
+    it('returns the reason a token does not work', async () => {
+      expect(await validateTokenWithKid('k2')).toEqual({
+        valid: false,
+        error: {
+          code: ErrorCode.PSYNC_S2101,
+          description:
+            'Could not find an appropriate key in the keystore. The key is missing or no key matched the token KID',
+          configuration_details: 'Known keys: <kid: k1, kty: oct, alg: HS256>'
+        }
+      });
     });
   });
 });

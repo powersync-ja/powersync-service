@@ -177,4 +177,24 @@ export class InstanceClient<C extends sdk.NetworkClient = sdk.NetworkClient> ext
   reprocess = this.createEndpoint<internal_routes.ReprocessRequest, internal_routes.ReprocessResponse>({
     path: '/api/admin/v1/reprocess'
   });
+
+  /**
+   * Check if a client token works, and get the reason if it doesn't.
+   *
+   * Example:
+   * ```typescript
+   * const result = await client.validateToken({ token: '<client JWT>' });
+   * // {
+   * //   valid: false,
+   * //   error: {
+   * //     code: 'PSYNC_S2101',
+   * //     description: 'Could not find an appropriate key in the keystore. The key is missing or no key matched the token KID',
+   * //     configuration_details: 'Known keys: <kid: dev-key, kty: oct, alg: HS256>'
+   * //   }
+   * // }
+   * ```
+   */
+  validateToken = this.createEndpoint<internal_routes.ValidateTokenRequest, internal_routes.ValidateTokenResponse>({
+    path: '/api/admin/v1/validate-token'
+  });
 }

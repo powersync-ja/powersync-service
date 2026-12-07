@@ -15,7 +15,7 @@ import { DEFAULT_HYDRATION_STATE } from '@powersync/service-sync-rules';
 import * as api from '../../api/api-index.js';
 import * as storage from '../../storage/storage-index.js';
 import { POWERSYNC_VERSION } from '../../util/version.js';
-import { authApi } from '../auth.js';
+import { authApi, generateContext } from '../auth.js';
 import { routeDefinition } from '../router.js';
 
 /**
@@ -295,4 +295,32 @@ export const validate = routeDefinition({
   }
 });
 
-export const ADMIN_ROUTES = [executeSql, diagnostics, getSchema, reprocess, validate];
+/**
+ * Checks if a client token works, the same way the sync endpoints check it, and returns the reason if it doesn't.
+ */
+export const validateToken = routeDefinition({
+  path: '/api/admin/v1/validate-token',
+  method: router.HTTPMethod.POST,
+  authorize: authApi,
+  validator: schema.createTsCodecValidator(internal_routes.ValidateTokenRequest, { allowAdditional: true }),
+  handler: async (payload) => {
+    const { context, tokenError } = await generateContext(payload.context.service_context, payload.params.token);
+    if (context != null) {
+      return internal_routes.ValidateTokenResponse.encode({
+        valid: true,
+        user_id: context.token_payload.userIdString
+      });
+    }
+
+    return internal_routes.ValidateTokenResponse.encode({
+      valid: false,
+      error: {
+        code: tokenError.errorData.code,
+        description: tokenError.errorData.description,
+        configuration_details: tokenError.configurationDetails
+      }
+    });
+  }
+});
+
+export const ADMIN_ROUTES = [executeSql, diagnostics, getSchema, reprocess, validate, validateToken];

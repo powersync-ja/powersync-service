@@ -82,3 +82,24 @@ export type ValidateRequest = t.Encoded<typeof ValidateRequest>;
 
 export const ValidateResponse = SyncRulesStatus;
 export type ValidateResponse = t.Encoded<typeof ValidateResponse>;
+
+export const ValidateTokenRequest = t.object({
+  token: t.string
+});
+export type ValidateTokenRequest = t.Encoded<typeof ValidateTokenRequest>;
+
+export const ValidateTokenResponse = t.object({
+  valid: t.boolean,
+  /** Set if valid = true */
+  user_id: t.string.optional(),
+  /** Why the token doesn't work. Set if valid = false */
+  error: t
+    .object({
+      code: t.string,
+      description: t.string,
+      /** The auth config the token was checked against, such as the known keys */
+      configuration_details: t.string.optional()
+    })
+    .optional()
+});
+export type ValidateTokenResponse = t.Encoded<typeof ValidateTokenResponse>;
