@@ -9,6 +9,7 @@ The default provider preserves ordinary MongoDB and DocumentDB replication:
 ```ts
 const PROVIDER: MongoReplicationQueryProvider = {
   getSnapshotPartitions: async () => singleSnapshotPartition(null),
+  estimateSnapshotCount: estimateDefaultSnapshotCount,
   openChangeStream: ({ open }) => open({})
 };
 ```
@@ -33,7 +34,9 @@ Before paging a filtered partition, the snapshot looks up its last matching `_id
 
 Resume keys record the partition: one-partition plans save `{ _id }`, and others save `{ fingerprint, partitions: { <partition ID>: { _id } | { done: true } } }`. The map records every started partition: finished ones as `done`, and ones in progress with their last copied `_id`. Partitions without an entry haven't started. Progress doesn't depend on partition order, which leaves room for potentially copying partitions concurrently later. Partitioned (lastKey) keys have no top-level `_id`, so a service version that predates partitions restarts the table instead of resuming after one partition's `_id`. If a resumed snapshot finds a different fingerprint, a partition ID the plan doesn't have, or an entry it can't read, it logs a warning and restarts that table.
 
-Filtered single-partition snapshots first attempt an exact count using the snapshot predicate and simple collation, with a
+The provider estimates each table's size for progress with `estimateSnapshotCount({ table, collection, plan, signal, logger })`, which receives the plan the snapshot uses and returns a count, or -1 when unknown. The core only decides when to count: when tables are queued, and again before copying unless a filtered table already has a known total (unfiltered estimates are cheap, so they are refreshed). `estimateDefaultSnapshotCount` gives the default behaviour described below, and `estimateFilteredSnapshotCount` counts one filter the same way, so a provider can reuse either.
+
+`estimateDefaultSnapshotCount` adds up an estimate per partition. For a filtered partition it first attempts an exact count using its predicate and simple collation, with a
 10-second timeout. If that fails, the service spends up to another 10 seconds estimating the filtered total:
 it reads the collection's estimated document count, samples 1% of the documents (at least one, capped at 10,000),
 and scales the fraction matching the predicate by the collection estimate. The sample runs before the filter,
@@ -44,7 +47,7 @@ or the sample has no matching documents, progress reports an unknown total, such
 matches does not establish that the filtered collection is empty. Replication cancellation interrupts the
 attempts. Unfiltered snapshots retain the collection's estimated document count.
 
-Multi-partition snapshots instead sum an exact count per partition, using the partition's optional `estimateFilter`. Providers can supply a superset of the partition predicate that MongoDB counts from index keys alone, such as `{ store_id: 'store-1' }` without the `$expr` check. All partition counts share one 20-second budget. If any count fails, or the budget runs out, the total is unknown; there is no per-partition sample.
+For a split plan the default sums the partitions, and the total becomes unknown once any partition's estimate is. It also stops starting new partition counts after 20 seconds, the most one filtered estimate may take, so a partition already being counted can extend that by up to its own budget. A provider that knows how its partitions relate can count them more cheaply, typically once across all partitions: for example with `estimateFilteredSnapshotCount` on an index-only superset such as the whole `{ store_id: { $in: [...] } }` without the `$expr` check. A count doesn't need `_id` order, so a large `$in` is fine there.
 
 The provider can implement `validateSource({ connectionManager, isDocumentDb })` to reject unsupported source
 capabilities before queries open. Both replication and the snapshotter call it, so implementations should permit
@@ -94,6 +97,7 @@ example selects documents by an immutable string ID prefix, so snapshots and str
 ```ts
 import {
   filterMongoReplicationStream,
+  estimateDefaultSnapshotCount,
   MongoReplicationFilter,
   MongoReplicationFilterResult,
   MongoReplicationQueryProvider,
@@ -108,6 +112,7 @@ const FILTER: MongoReplicationFilter = (event) =>
 const PROVIDER: MongoReplicationQueryProvider = {
   getSnapshotPartitions: async () =>
     singleSnapshotPartition({ $expr: { $regexMatch: { input: '$_id', regex: '^public-' } } }),
+  estimateSnapshotCount: estimateDefaultSnapshotCount,
   openChangeStream: ({ open }) => filterMongoReplicationStream({ batches: open({}), filter: FILTER })
 };
 ```

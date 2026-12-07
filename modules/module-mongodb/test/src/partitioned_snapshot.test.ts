@@ -1,5 +1,6 @@
 import {
   DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER,
+  MongoSnapshotCountOptions,
   MongoSnapshotPartitionPlan
 } from '@module/replication/MongoReplicationQueryProvider.js';
 import { mongo } from '@powersync/lib-service-mongodb';
@@ -39,8 +40,7 @@ function storePlan({ fingerprint = 'test-v1', ids }: { fingerprint?: string; ids
     fingerprint,
     partitions: STORES.map((store, index) => ({
       id: ids?.[index] ?? String(index),
-      filter: { $and: [{ store: { $eq: store } }, { $expr: { $eq: ['$store', store] } }] },
-      estimateFilter: { store }
+      filter: { $and: [{ store: { $eq: store } }, { $expr: { $eq: ['$store', store] } }] }
     }))
   } satisfies MongoSnapshotPartitionPlan;
 }
@@ -71,7 +71,8 @@ async function openContext(
   factory: TestStorageFactory,
   storageVersion: number,
   plan: MongoSnapshotPartitionPlan,
-  doNotClear = false
+  doNotClear = false,
+  estimateSnapshotCount = DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER.estimateSnapshotCount
 ) {
   const context = await openChangeStreamTestContext(factory, {
     storageVersion,
@@ -81,7 +82,8 @@ async function openContext(
       snapshotProgressIntervalMs: 0,
       createReplicationQueryProvider: () => ({
         ...DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER,
-        getSnapshotPartitions: async () => plan
+        getSnapshotPartitions: async () => plan,
+        estimateSnapshotCount
       })
     }
   });
@@ -144,6 +146,12 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('partitioned MongoDB s
       await context.replicateSnapshot();
       expect(await replicatedIds(context)).toEqual(EXPECTED_IDS);
       expect(pagedStores(find)).not.toContain('a');
+      // Partition 'b' continues after its saved _id instead of starting again.
+      const firstPageOfB = sourceCalls(find).find(([filter, options]) => {
+        const findOptions = options as mongo.FindOptions | undefined;
+        return findOptions?.raw && findOptions.projection == null && JSON.stringify(filter).includes('"$eq":"b"');
+      });
+      expect(JSON.stringify(firstPageOfB?.[0])).toContain('"$gt"');
     });
 
     test.each([
@@ -178,28 +186,29 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('partitioned MongoDB s
       expect(sourceCalls(findOne)).toHaveLength(1);
     });
 
-    test.each([{ countFails: false }, { countFails: true }])(
-      'sums partition counts from their estimate filters: %j',
-      async ({ countFails }) => {
-        await using context = await openContext(factory, storageVersion, storePlan());
-        const countSource = mongo.Collection.prototype.countDocuments;
-        let failNext = countFails;
-        using count = vi.spyOn(mongo.Collection.prototype, 'countDocuments').mockImplementation(function (
-          this: mongo.Collection,
-          ...args: any[]
-        ) {
-          if (failNext && this.collectionName == 'documents') {
-            // The queued estimate becomes unknown after the first failure, then the snapshot counts again.
-            failNext = false;
-            return Promise.reject(new Error('count unavailable'));
-          }
-          return (countSource as any).apply(this, args);
-        });
-        await context.replicateSnapshot();
-        const filters = sourceCalls(count).map(([filter]) => filter);
-        const allStores = STORES.map((store) => ({ store }));
-        expect(filters).toEqual(countFails ? [allStores[0], ...allStores] : allStores);
-      }
-    );
+    test('asks the provider for the count once, with the snapshot plan', async () => {
+      const plan = storePlan();
+      const estimate = vi.fn(async (_options: MongoSnapshotCountOptions) => 9);
+      await using context = await openContext(factory, storageVersion, plan, false, estimate);
+      using count = vi.spyOn(mongo.Collection.prototype, 'countDocuments');
+      await context.replicateSnapshot();
+      expect(await replicatedIds(context)).toEqual(EXPECTED_IDS);
+      // The queued estimate is reused by the copy, and the core runs no counts of its own.
+      expect(estimate).toHaveBeenCalledOnce();
+      expect(estimate.mock.calls[0][0]).toMatchObject({ plan });
+      expect(sourceCalls(count)).toEqual([]);
+    });
+
+    test('sums the partitions with the default estimate', async () => {
+      const plan = storePlan();
+      await using context = await openContext(factory, storageVersion, plan);
+      using count = vi.spyOn(mongo.Collection.prototype, 'countDocuments');
+      await context.replicateSnapshot();
+      expect(await replicatedIds(context)).toEqual(EXPECTED_IDS);
+      // Each partition is counted once; the known total is reused by the copy.
+      expect(sourceCalls(count).map(([filter]) => filter)).toEqual(
+        plan.partitions.map((partition) => partition.filter)
+      );
+    });
   });
 });

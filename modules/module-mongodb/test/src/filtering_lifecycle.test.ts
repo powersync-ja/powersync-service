@@ -1,4 +1,5 @@
 import {
+  estimateDefaultSnapshotCount,
   filterMongoReplicationStream,
   MongoReplicationFilterResult,
   MongoReplicationQueryProvider,
@@ -26,6 +27,7 @@ const CONFIG = /* yaml */ `
  */
 const PROVIDER: MongoReplicationQueryProvider = {
   getSnapshotPartitions: async () => singleSnapshotPartition({ active: true }),
+  estimateSnapshotCount: estimateDefaultSnapshotCount,
   openChangeStream: ({ open }) =>
     filterMongoReplicationStream({
       batches: open({ imageOptions: { fullDocumentBeforeChange: 'required' } }),

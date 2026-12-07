@@ -2,6 +2,7 @@ export * from './ChangeStream.js';
 export * from './ChangeStreamReplicationJob.js';
 export * from './ChangeStreamReplicator.js';
 export * from './ConnectionManagerFactory.js';
+export * from './estimateFilteredSnapshotCount.js';
 export * from './internal-mongodb-utils.js';
 export * from './MongoErrorRateLimiter.js';
 export * from './MongoRelation.js';

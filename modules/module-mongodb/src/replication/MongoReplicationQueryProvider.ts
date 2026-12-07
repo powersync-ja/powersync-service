@@ -1,7 +1,8 @@
 import { mongo } from '@powersync/lib-service-mongodb';
-import { ReplicationAssertionError } from '@powersync/lib-services-framework';
+import { Logger, ReplicationAssertionError } from '@powersync/lib-services-framework';
 import { SourceTable } from '@powersync/service-core';
 import { HydratedSyncConfig } from '@powersync/service-sync-rules';
+import { estimateDefaultSnapshotCount } from './estimateFilteredSnapshotCount.js';
 import { MongoManager } from './MongoManager.js';
 import type { MongoReplicationStreamBatch, MongoReplicationStreamContext } from './MongoReplicationStreamTypes.js';
 
@@ -38,10 +39,6 @@ export interface MongoSnapshotPartition {
    * Filtered partitions use simple collation, combined with the `_id` continuation predicate.
    */
   filter: mongo.Filter<mongo.Document> | null;
-  /**
-   * Optional superset of `filter` that MongoDB can count from index keys alone, used for progress estimates.
-   */
-  estimateFilter?: mongo.Filter<mongo.Document>;
 }
 
 /**
@@ -58,6 +55,23 @@ export interface MongoSnapshotPartitionPlan {
    */
   fingerprint: string;
   partitions: MongoSnapshotPartition[];
+}
+
+/**
+ * What a provider receives to estimate a table snapshot's size.
+ */
+export interface MongoSnapshotCountOptions {
+  table: SourceTable;
+  collection: mongo.Collection;
+  /**
+   * The plan the snapshot uses, as returned by `getSnapshotPartitions`.
+   */
+  plan: MongoSnapshotPartitionPlan;
+  /**
+   * Replication cancellation.
+   */
+  signal: AbortSignal;
+  logger: Logger;
 }
 
 /**
@@ -93,6 +107,15 @@ export interface MongoReplicationQueryProvider {
     table: SourceTable;
     collection: mongo.Collection;
   }): Promise<MongoSnapshotPartitionPlan>;
+
+  /**
+   * Estimates how many documents a table's snapshot will copy, for progress reporting, or returns -1 when unknown.
+   * It receives the plan the snapshot uses, so a provider that split the table can count it the way its partitions
+   * relate, for example once across all of them. {@link estimateDefaultSnapshotCount} gives the default behaviour, a
+   * sum over the partitions, and {@link estimateFilteredSnapshotCount} counts one filter with a bounded sample
+   * fallback. Implementations should stop on `signal`.
+   */
+  estimateSnapshotCount(options: MongoSnapshotCountOptions): Promise<number>;
 }
 
 /**
@@ -107,6 +130,7 @@ export type MongoReplicationQueryProviderFactory = (
  */
 export const DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER: MongoReplicationQueryProvider = {
   getSnapshotPartitions: async () => singleSnapshotPartition(null),
+  estimateSnapshotCount: estimateDefaultSnapshotCount,
   openChangeStream: ({ open }) => open({})
 };
 

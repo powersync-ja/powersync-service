@@ -102,10 +102,16 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('MongoDB snapshot quer
       });
       const openChangeStream = vi.fn(DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER.openChangeStream);
       const getSnapshotPartitions = vi.fn(DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER.getSnapshotPartitions);
+      const estimateSnapshotCount = vi.fn(DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER.estimateSnapshotCount);
       await using context = await openChangeStreamTestContext(factory, {
         storageVersion,
         streamOptions: {
-          createReplicationQueryProvider: () => ({ validateSource, openChangeStream, getSnapshotPartitions })
+          createReplicationQueryProvider: () => ({
+            validateSource,
+            openChangeStream,
+            getSnapshotPartitions,
+            estimateSnapshotCount
+          })
         }
       });
       await context.updateSyncRules(/* yaml */ `
@@ -121,9 +127,10 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('MongoDB snapshot quer
         connectionManager: context.connectionManager,
         isDocumentDb: false
       });
-      // Spies delegate to the real default hooks if invoked, but validation should prevent either call.
+      // Spies delegate to the real default hooks if invoked, but validation should prevent every call.
       expect(openChangeStream).not.toHaveBeenCalled();
       expect(getSnapshotPartitions).not.toHaveBeenCalled();
+      expect(estimateSnapshotCount).not.toHaveBeenCalled();
     });
   });
 });

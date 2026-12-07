@@ -17,7 +17,6 @@ import { escapeRegExp } from '../utils.js';
 import { parseDocumentId } from './bufferToSqlite.js';
 import { CheckpointImplementation } from './checkpoints/CheckpointImplementation.js';
 import { createCheckpointImplementation } from './checkpoints/create-checkpoint-implementation.js';
-import { estimateFilteredSnapshotCount, estimatePartitionedSnapshotCount } from './estimateFilteredSnapshotCount.js';
 import { MongoManager } from './MongoManager.js';
 import { getMongoRelation } from './MongoRelation.js';
 import {
@@ -597,110 +596,123 @@ export class MongoSnapshotter {
         await persistProgress();
       }
     };
+    // Captured before the loop, which adds done markers to the same map.
+    const resumed = progress.size > 0;
 
-    for (; partitionIndex < partitionCount; partitionIndex++) {
-      const partition = plan.partitions[partitionIndex];
-      const saved = progress.get(partition.id);
-      if (saved != null && 'done' in saved) {
-        continue;
-      }
-      const upperBound: SnapshotUpperBoundResult =
-        partition.filter != null && lookupsAvailable
-          ? await this.findSnapshotUpperBound(collection, partition.filter, batch.resumeFromLsn!)
-          : { kind: 'unavailable' };
-      if (upperBound.kind === 'empty') {
-        // The lookup saw no matches in a majority read at least as recent as the resume LSN.
-        // The change stream handles later matches, and the caller still marks the snapshot complete.
-        await finishPartition(partition.id);
-        continue;
-      }
-      if (upperBound.kind === 'unavailable' && partition.filter != null) {
-        lookupsAvailable = false;
-      }
+    try {
+      for (; partitionIndex < partitionCount; partitionIndex++) {
+        const partition = plan.partitions[partitionIndex];
+        const saved = progress.get(partition.id);
+        if (saved != null && 'done' in saved) {
+          continue;
+        }
+        const upperBound: SnapshotUpperBoundResult =
+          partition.filter != null && lookupsAvailable
+            ? await this.findSnapshotUpperBound(collection, partition.filter, batch.resumeFromLsn!)
+            : { kind: 'unavailable' };
+        if (upperBound.kind === 'empty') {
+          // The lookup saw no matches in a majority read at least as recent as the resume LSN.
+          // The change stream handles later matches, and the caller still marks the snapshot complete.
+          await finishPartition(partition.id);
+          continue;
+        }
+        if (upperBound.kind === 'unavailable' && partition.filter != null) {
+          lookupsAvailable = false;
+        }
 
-      // Count only once there is something to copy, so an empty single-partition table skips the count.
-      totalEstimatedCount ??= await this.estimatedCountNumber(table, plan);
-      const key = saved != null && 'lastKey' in saved ? saved.lastKey : null;
-      await using query = new ChunkedSnapshotQuery({
-        collection,
-        key,
-        batchSize: this.snapshotChunkLength,
-        filter: partition.filter,
-        upperKey: upperBound.kind === 'found' ? upperBound.key : undefined
-      });
-      if (!announced) {
-        // Log the start once per table, at the first partition with documents to copy.
-        this.logger.info(
-          `Replicating ${table.qualifiedName} ${describeProgress()}${key != null ? ` - resuming at _id > ${query.lastKey}` : ''}`
-        );
-        announced = true;
-      }
+        // Refresh the queued estimate only once there is something to copy, unless it is a known filtered total.
+        totalEstimatedCount ??= await this.estimatedCountNumber(table, plan);
+        const key = saved != null && 'lastKey' in saved ? saved.lastKey : null;
+        await using query = new ChunkedSnapshotQuery({
+          collection,
+          key,
+          batchSize: this.snapshotChunkLength,
+          filter: partition.filter,
+          upperKey: upperBound.kind === 'found' ? upperBound.key : undefined
+        });
+        if (!announced) {
+          // Log the start once per table, at the first partition with documents to copy.
+          this.logger.info(
+            `Replicating ${table.qualifiedName} ${describeProgress()}${key != null ? ` - resuming at _id > ${query.lastKey}` : ''}`
+          );
+          announced = true;
+        }
 
-      let nextChunkPromise = query.nextChunk();
-      try {
-        while (true) {
-          const { docs: docBatch, lastKey, bytes: chunkBytes } = await nextChunkPromise;
-          if (docBatch.length == 0) {
-            // No more data in this partition - stop iterating
-            break;
-          }
-          bytesReplicatedMetric.add(chunkBytes);
-          chunksReplicatedMetric.add(1);
+        let nextChunkPromise = query.nextChunk();
+        try {
+          while (true) {
+            const { docs: docBatch, lastKey, bytes: chunkBytes } = await nextChunkPromise;
+            if (docBatch.length == 0) {
+              // No more data in this partition - stop iterating
+              break;
+            }
+            bytesReplicatedMetric.add(chunkBytes);
+            chunksReplicatedMetric.add(1);
 
-          if (this.abortSignal.aborted) {
-            // Preserve the last complete page on graceful shutdown, even if the
-            // persistence interval has not elapsed. Never advance into this page.
-            await persistProgress();
-            throw new ReplicationAbortedError(`Aborted initial replication`, this.abortSignal.reason);
-          }
-
-          // Pre-fetch next batch, so that we can read and write concurrently
-          nextChunkPromise = query.nextChunk();
-          for (const buffer of docBatch) {
-            // These auto-flush when the batch reaches its size limit
-            if (saveBson != null) {
-              await saveBson({
-                tag: SaveOperationTag.INSERT,
-                sourceTable: table,
-                after: buffer,
-                afterReplicaId: this.sourceRowConverter.rawToReplica(buffer)
-              });
-              continue;
+            if (this.abortSignal.aborted) {
+              // Preserve the last complete page on graceful shutdown, even if the
+              // persistence interval has not elapsed. Never advance into this page.
+              await persistProgress();
+              throw new ReplicationAbortedError(`Aborted initial replication`, this.abortSignal.reason);
             }
 
-            const { row, replicaId } = this.sourceRowConverter.rawToSqliteRow(buffer);
-            await batch.save({
-              tag: SaveOperationTag.INSERT,
-              sourceTable: table,
-              before: undefined,
-              beforeReplicaId: undefined,
-              after: row,
-              afterReplicaId: replicaId
-            });
-          }
+            // Pre-fetch next batch, so that we can read and write concurrently
+            nextChunkPromise = query.nextChunk();
+            for (const buffer of docBatch) {
+              // These auto-flush when the batch reaches its size limit
+              if (saveBson != null) {
+                await saveBson({
+                  tag: SaveOperationTag.INSERT,
+                  sourceTable: table,
+                  after: buffer,
+                  afterReplicaId: this.sourceRowConverter.rawToReplica(buffer)
+                });
+                continue;
+              }
 
-          at += docBatch.length;
-          // Activity counters track processed source rows; the table cursor and
-          // progress log advance only at a durable persistence boundary.
-          rowsReplicatedMetric.add(docBatch.length);
-          // A non-empty chunk always has a last key.
-          progress.set(partition.id, { lastKey: lastKey! });
-          pendingProgress = true;
-          if (performance.now() - lastProgressAt >= this.snapshotProgressIntervalMs || this.abortSignal.aborted) {
-            await persistProgress();
+              const { row, replicaId } = this.sourceRowConverter.rawToSqliteRow(buffer);
+              await batch.save({
+                tag: SaveOperationTag.INSERT,
+                sourceTable: table,
+                before: undefined,
+                beforeReplicaId: undefined,
+                after: row,
+                afterReplicaId: replicaId
+              });
+            }
+
+            at += docBatch.length;
+            // Activity counters track processed source rows; the table cursor and
+            // progress log advance only at a durable persistence boundary.
+            rowsReplicatedMetric.add(docBatch.length);
+            // A non-empty chunk always has a last key.
+            progress.set(partition.id, { lastKey: lastKey! });
+            pendingProgress = true;
+            if (performance.now() - lastProgressAt >= this.snapshotProgressIntervalMs || this.abortSignal.aborted) {
+              await persistProgress();
+            }
+            this.touch();
           }
-          this.touch();
+        } finally {
+          // In case the loop was interrupted, make sure we await the last promise.
+          await nextChunkPromise.catch(() => {});
         }
-      } finally {
-        // In case the loop was interrupted, make sure we await the last promise.
-        await nextChunkPromise.catch(() => {});
+        await finishPartition(partition.id);
       }
-      await finishPartition(partition.id);
+    } catch (error) {
+      // An abort can also arrive between pages, for example during the next partition's upper-bound lookup. Keep
+      // the progress already copied, as the page loop does; without pending progress this does nothing.
+      if (this.abortSignal.aborted) {
+        await persistProgress().catch((persistError) =>
+          this.logger.warn(`Could not save snapshot progress of ${table.qualifiedName} on abort`, persistError)
+        );
+      }
+      throw error;
     }
     if (!announced) {
       // Every remaining partition was already finished or skipped by its upper-bound lookup.
       this.logger.info(
-        `Skipping replication of ${table.qualifiedName} - no ${resume.progress.size > 0 ? 'remaining ' : ''}documents match the snapshot filter`
+        `Skipping replication of ${table.qualifiedName} - no ${resumed ? 'remaining ' : ''}documents match the snapshot filter`
       );
     }
     // A short snapshot must persist its final page too, before table completion.
@@ -742,24 +754,14 @@ export class MongoSnapshotter {
   private async estimatedCountNumber(table: storage.SourceTable, plan?: MongoSnapshotPartitionPlan): Promise<number> {
     const collection = this.client.db(table.schema).collection(table.name);
     plan ??= await this.queryProvider.getSnapshotPartitions({ table, collection });
-    if (plan.partitions.length > 1) {
-      return await estimatePartitionedSnapshotCount({
-        collection,
-        partitions: plan.partitions,
-        signal: this.abortSignal,
-        logger: this.logger
-      });
-    }
-    const filter = plan.partitions[0]?.filter ?? null;
-    if (filter != null) {
-      return await estimateFilteredSnapshotCount({
-        collection,
-        filter,
-        signal: this.abortSignal,
-        logger: this.logger
-      });
-    }
-    return await collection.estimatedDocumentCount();
+    // The provider knows how its partitions relate, so it decides how to count them.
+    return await this.queryProvider.estimateSnapshotCount({
+      table,
+      collection,
+      plan,
+      signal: this.abortSignal,
+      logger: this.logger
+    });
   }
 
   private async getCollectionInfo(db: string, name: string): Promise<mongo.CollectionInfo | undefined> {

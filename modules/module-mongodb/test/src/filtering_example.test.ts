@@ -1,4 +1,5 @@
 import {
+  estimateDefaultSnapshotCount,
   filterMongoReplicationStream,
   MongoReplicationFilter,
   MongoReplicationFilterResult,
@@ -22,6 +23,7 @@ test('example: replicate only documents with public IDs and preserve filtered pr
   const provider: MongoReplicationQueryProvider = {
     getSnapshotPartitions: async () =>
       singleSnapshotPartition({ $expr: { $regexMatch: { input: '$_id', regex: '^public-' } } }),
+    estimateSnapshotCount: estimateDefaultSnapshotCount,
     openChangeStream: ({ open }) => filterMongoReplicationStream({ batches: open({}), filter })
   };
 
