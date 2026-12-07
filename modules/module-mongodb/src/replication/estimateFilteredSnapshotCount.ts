@@ -1,6 +1,7 @@
 import type { mongo } from '@powersync/lib-service-mongodb';
 import type { Logger } from '@powersync/lib-services-framework';
 import { performance } from 'node:perf_hooks';
+import type { MongoSnapshotCountOptions } from './MongoReplicationQueryProvider.js';
 
 const COUNT_TIMEOUT_MS = 10_000;
 /**
@@ -9,6 +10,12 @@ const COUNT_TIMEOUT_MS = 10_000;
  */
 const SAMPLE_FRACTION = 0.01;
 const MAX_SAMPLE_SIZE = 10_000;
+/**
+ * Time after which the default estimate stops counting further partitions, matching the count and sample budgets of
+ * one filtered estimate. Counts run before copying and again after restarts, so many partitions must not delay
+ * snapshots.
+ */
+const DEFAULT_COUNT_BUDGET_MS = 2 * COUNT_TIMEOUT_MS;
 
 interface SampleCounts {
   sampled: { count: number }[];
@@ -90,4 +97,31 @@ export async function estimateFilteredSnapshotCount(options: {
     logger.debug(`Filtered snapshot sample unavailable for ${collection.namespace}; total remains unknown`, error);
     return -1;
   }
+}
+
+/**
+ * The default snapshot size estimate: the sum of each partition's estimate, which is the collection's estimated count
+ * for an unfiltered partition and {@link estimateFilteredSnapshotCount} for a filtered one. The total is unknown (-1)
+ * once any partition's estimate is, or when the partitions take longer than one filtered estimate's budget. A provider
+ * that knows how its partitions relate can count them more cheaply, for example once across all of them.
+ */
+export async function estimateDefaultSnapshotCount(options: MongoSnapshotCountOptions): Promise<number> {
+  const { collection, plan, signal, logger } = options;
+  const deadline = performance.now() + DEFAULT_COUNT_BUDGET_MS;
+  let total = 0;
+  for (const { filter } of plan.partitions) {
+    if (performance.now() > deadline) {
+      logger.debug(`Snapshot count for ${collection.namespace} ran out of time; total remains unknown`);
+      return -1;
+    }
+    const count =
+      filter == null
+        ? await collection.estimatedDocumentCount()
+        : await estimateFilteredSnapshotCount({ collection, filter, signal, logger });
+    if (count < 0) {
+      return -1;
+    }
+    total += count;
+  }
+  return total;
 }
