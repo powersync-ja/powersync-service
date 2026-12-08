@@ -1,5 +1,46 @@
 # @powersync/lib-service-postgres
 
+## 0.5.11
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.8
+
+## 0.5.10
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.7
+
+## 0.5.9
+
+### Patch Changes
+
+- Updated dependencies [41eef38]
+  - @powersync/service-jpgwire@0.21.28
+  - @powersync/lib-services-framework@0.10.6
+
+## 0.5.8
+
+### Patch Changes
+
+- 574ddbd: Change license from FSL to Apache-2.0
+- Updated dependencies [574ddbd]
+- Updated dependencies [85c5e12]
+  - @powersync/lib-services-framework@0.10.5
+  - @powersync/service-jpgwire@0.21.27
+  - @powersync/service-types@0.21.0
+
+## 0.5.7
+
+### Patch Changes
+
+- Updated dependencies [44ce423]
+- Updated dependencies [51a1a89]
+  - @powersync/service-types@0.20.0
+  - @powersync/lib-services-framework@0.10.4
+  - @powersync/service-jpgwire@0.21.26
+
 ## 0.5.6
 
 ### Patch Changes

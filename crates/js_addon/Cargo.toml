@@ -1,0 +1,22 @@
+[package]
+name = "powersync_service_js_addon_shared"
+description = "Node.js addon bindings for the PowerSync Service, shared by its editions."
+edition = "2024"
+
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+bson = { workspace = true }
+bumpalo = { workspace = true }
+powersync_service = { workspace = true }
+log = { workspace = true }
+napi = { workspace = true }
+napi-derive = { workspace = true }
+serde = "1"
+serde_json = "1"
+sha2 = "0.11.3"
+smallvec = "1"

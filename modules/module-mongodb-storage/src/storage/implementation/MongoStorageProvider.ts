@@ -76,8 +76,13 @@ export class MongoStorageProvider implements storage.StorageProvider {
           });
     const syncStorageFactory = new MongoBucketStorage(database, {
       chunkCompactionConcurrency,
+      replicationBatchSize: decodedConfig.replication_batch_size,
       replicationStreamNamePrefix: resolvedConfig.slot_name_prefix,
       readPreference,
+      statsReadPreference:
+        decodedConfig.stats_read_preference == null
+          ? undefined
+          : new lib_mongo.mongo.ReadPreference(decodedConfig.stats_read_preference),
       clearBatchThrottleRate: normalizeClearBatchThrottleRate(decodedConfig.clear_batch_throttle_rate),
       checksumCacheTtlMs: resolvedConfig.api_parameters.bucket_count_cache_ttl_minutes * 60_000,
       defaultStorageVersion: decodedConfig.default_storage_version,
@@ -87,7 +92,8 @@ export class MongoStorageProvider implements storage.StorageProvider {
       supportsMultipleSyncConfigs: resolvedConfig.connections?.[0]?.type == lib_mongo.MONGO_CONNECTION_TYPE,
 
       objectStorage,
-      inlineThresholdBytes: decodedConfig.object_storage?.inline_threshold_bytes
+      inlineThresholdBytes: decodedConfig.object_storage?.inline_threshold_bytes,
+      rustEvaluation: decodedConfig.rust_evaluation
     });
 
     // Storage factory for reports

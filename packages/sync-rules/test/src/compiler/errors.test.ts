@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { SqlSyncRules } from '../../../src/SqlSyncRules.js';
+import { parseSyncConfig } from '../../../src/index.js';
 import { SourceTableDefinition, StaticSchema } from '../../../src/StaticSchema.js';
 import { DEFAULT_TAG } from '../../../src/TablePattern.js';
 import { SourceSchema } from '../../../src/types.js';
@@ -7,7 +7,7 @@ import { fatalErrors } from '../util.js';
 import { compilationErrorsForSingleStream, yamlToSyncPlan } from './utils.js';
 
 function expectSingleErrorSource(yaml: string, source: string) {
-  const { errors } = SqlSyncRules.fromYaml(yaml, { throwOnError: false, defaultSchema: 'test_schema' });
+  const { errors } = parseSyncConfig(yaml, { throwOnError: false, defaultSchema: 'test_schema' });
   const sources = fatalErrors(errors).map((e) => yaml.substring(e.location.start, e.location.end));
   expect(sources).toHaveLength(1);
   expect(sources[0]).toEqual(source);
@@ -351,6 +351,24 @@ streams:
 
     // No warning when * comes first.
     expect(compilationErrorsForSingleStream('select *, user_id as id from users')).toStrictEqual([]);
+  });
+
+  test('warns when multiple columns have the same name', () => {
+    expect(compilationErrorsForSingleStream('select foo as bar, bar from users')).toStrictEqual([
+      {
+        message: `Column "bar" is shadowed by a later column and won't appear in results.`,
+        source: 'foo',
+        isWarning: true
+      }
+    ]);
+
+    expect(compilationErrorsForSingleStream('SELECT *, 1 AS x FROM (SELECT a AS x FROM users) s')).toStrictEqual([
+      {
+        message: `Column "x" is shadowed by a later column and won't appear in results.`,
+        source: '*',
+        isWarning: true
+      }
+    ]);
   });
 
   test('request parameter wrong count', () => {
@@ -830,6 +848,48 @@ streams:
     expect(errors).toStrictEqual([
       { message: 'Expected a scalar here.', source: '- SELECT 1 as bar\n' },
       { message: 'Expected a scalar here.', source: '- SELECT * FROM tbl WHERE id IN foo\n' }
+    ]);
+  });
+
+  test('out-of-range integer', () => {
+    const [errors, _] = yamlToSyncPlan(`
+config:
+  edition: 3
+
+streams:
+  a:
+    query: SELECT * FROM users WHERE id > 9223372036854775808
+  b:
+    query: SELECT * FROM users WHERE id > 9223372036854775808.0 -- no warning!
+`);
+
+    expect(errors).toStrictEqual([
+      {
+        isWarning: true,
+        message:
+          'This value is out of range for a 64-bit integer and interpreted as a double. Add an explicit .0 at the end to silence this warning.',
+        source: '9223372036854775808'
+      }
+    ]);
+  });
+
+  test('out-of-range double', () => {
+    const infinity = `1${'0'.repeat(310)}.0`;
+
+    const [errors, _] = yamlToSyncPlan(`
+config:
+  edition: 3
+
+streams:
+  a:
+    query: SELECT * FROM users WHERE id < ${infinity}
+`);
+
+    expect(errors).toStrictEqual([
+      {
+        message: 'Non-finite numeric literals are not valid SQL',
+        source: infinity
+      }
     ]);
   });
 });

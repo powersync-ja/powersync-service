@@ -1,5 +1,97 @@
 # @powersync/service-sync-rules
 
+## 0.45.3
+
+### Patch Changes
+
+- 88f65dd: Add `rust_evaluation` option to MongoDB storage configurations. When set to `force`, replicated rows are processed through an experimental Rust implementation of Sync Streams.
+
+  Note that the option required incremental reprocessing and `edition: 3` Sync Streams, doesn't support most SQL functions and expressions yet and only works for MongoDB source databases.
+
+- Updated dependencies [88f65dd]
+  - @powersync/service-rust-types@0.1.1
+
+## 0.45.2
+
+### Patch Changes
+
+- 67767c0: Interpret numeric literals in Sync Streams as doubles when they're out-of-range for 64-bit signed integer values.
+- cf6c97d: Fix client-side schema generation failing for Sync Streams that select a column using `->`, `->>` or `SUBSTRING(x FROM a FOR b)`, and support `SUBSTRING(x FROM a FOR b)` in the JavaScript expression engine.
+- 1100d35: Warn when a Sync Stream defines two columns with the same name.
+- Updated dependencies [bc89e42]
+  - @powersync/service-rust-types@0.1.0
+
+## 0.45.1
+
+### Patch Changes
+
+- Updated dependencies [9bebc41]
+  - @powersync/service-jsonbig@0.18.0
+
+## 0.45.0
+
+### Minor Changes
+
+- a8d5c22: Rename sync config error and schema exports. The previous names are removed, so update any direct imports:
+
+  - `SyncRulesErrors` → `SyncConfigErrors`
+  - `SyncRuleProcessingError` → `SyncConfigProcessingError`
+  - `SyncRulesErrorCode` → `SyncConfigErrorCode`
+  - `syncRulesSchema` → `syncConfigSchema`
+  - `validateSyncRulesSchema` → `validateSyncConfigSchema`
+  - `createSyncRulesSchema` → `createSyncConfigSchema`
+  - `compileSyncRulesSchemaValidator` → `compileSyncConfigSchemaValidator`
+  - `SyncRulesSchemaValidator` → `SyncConfigSchemaValidator`
+
+  Parsing and validation behavior is unchanged. The published `schema/sync_config.json` and `schema/sync_rules.json` files are unchanged.
+
+### Patch Changes
+
+- 7cf585d: Fix invalid Dart syntax in generated Sync Stream helpers for streams with more than one subscription parameter.
+- 574ddbd: Change license from FSL to Apache-2.0
+- 070ef34: Prevent unused publication tables from blocking initial replication after an interruption with Postgres storage or MongoDB storage versions 1 and 2. Tables unused by the sync config no longer create persisted source-table records. Existing affected deployments must explicitly redeploy the sync config after upgrading; restarting the service or reloading unchanged configuration does not clear the existing state.
+- d951049: Add `parseSyncConfig()` and `validateSyncConfig()` to parse and validate a sync config for either engine. `SqlSyncRules.fromYaml()` and `SqlSyncRules.validate()` remain as deprecated wrappers, and `SqlSyncRules` itself is now marked deprecated as the legacy Sync Rules implementation. When the YAML can't be parsed, `parseSyncConfig()` returns an empty `InvalidSyncConfig` instead of an empty `SqlSyncRules`.
+
+  Rename `SyncRulesOptions` to `SyncConfigParseOptions`, and `toSyncRulesValue`, `toSyncRulesRow` and `toSyncRulesParameters` to `toSyncConfigValue`, `toSyncConfigRow` and `toSyncConfigParameters`. The previous names remain as deprecated aliases.
+
+- Updated dependencies [574ddbd]
+  - @powersync/service-jsonbig@0.17.14
+
+## 0.44.0
+
+### Minor Changes
+
+- 44ce423: Add `config.source_table_options` to edition 3 sync configs, including MongoDB pre-filtering expressions. Generate editor schemas with examples and report validation errors at their YAML source locations.
+
+  MongoDB replication pre-filtering is not supported in the Open Edition; unsupported configurations report `PSYNC_S1348`. For example:
+
+  ```yaml
+  config:
+    edition: 3
+    source_table_options:
+      orders:
+        mongodb_filter_expression:
+          $and:
+            - $eq: ['$$doc.active', true]
+            - $in: ['$$doc.status', ['pending', 'shipped']]
+  streams:
+    orders:
+      query: SELECT * FROM orders
+  ```
+
+  Validation and deployment reject filters when the feature is unavailable. Parsing accepts an optional map of connection tags to connection types, rejecting MongoDB pre-filtering expressions on known non-MongoDB sources. Unknown connections or missing connection metadata produce advisory warnings. The service supplies connection metadata during validation, deployment, and filesystem loading. Filesystem-loaded sync configs also run source-capability checks. With `exit_on_error` disabled, configs remain available to diagnostics. Changing source-table options requires replacement processing when deploying a new sync config.
+
+  Source capability validation returns structured `ValidationDiagnostic` entries, allowing multiple fatal issues and
+  advisory warnings. Deployment and reprocessing reject fatal diagnostics while validation continues collecting
+  independent findings. Existing `ReplicationError` consumers retain the same diagnostic shape.
+
+### Patch Changes
+
+- e703ca5: Restore `schema/sync_rules.json` file removed in version `0.43.0`.
+- 324093e: Internal refactor to make it clearer how legacy `token_parameters` values are derived.
+- 57ef2f4: Report a non-fatal deprecation warning when a sync config uses legacy Sync Rules (`bucket_definitions:`). It appears in the `/api/admin/v1/diagnostics` and `/api/admin/v1/validate` responses with `level: 'warning'`, and the service now logs sync config errors and warnings when it loads or deploys a sync config.
+- 6700c71: Emit type-only imports for `PowerSyncDatabase` and `SyncStream` in generated TypeScript schemas.
+
 ## 0.43.0
 
 ### Minor Changes

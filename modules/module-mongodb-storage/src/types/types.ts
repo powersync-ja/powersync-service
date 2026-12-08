@@ -44,6 +44,24 @@ export const MongoStorageReadPreference = service_types.enumLiteral(
 
 export type MongoStorageReadPreference = t.Encoded<typeof MongoStorageReadPreference>;
 
+/** Coordinated replication batch/transaction targets; default: medium. */
+export const MongoReplicationBatchSize = service_types.enumLiteral('small', 'medium', 'large');
+export type MongoReplicationBatchSize = t.Encoded<typeof MongoReplicationBatchSize>;
+
+/**
+ * Whether to process source rows with a Rust implementation of Sync Streams instead of in JavaScript.
+ *
+ *  - `disable`: Always use the JavaScript evaluator.
+ *  - `force`: Evaluate all rows with Rust, throwing if that is not possible (e.g. because the addon isn't loaded,
+ *    legacy Sync Rules are deployed, or the source module doesn't emit undecoded BSON buffers).
+ *
+ * We may add a default hybrid mode opting in to Rust where supported in the future. For now, we either don't use Rust
+ * or fail loudly if it's unsupported.
+ */
+export const RustEvaluationPreference = service_types.enumLiteral('disable', 'force');
+
+export type RustEvaluationPreference = t.Encoded<typeof RustEvaluationPreference>;
+
 export const MongoStorageConfig = service_types.configFile.BaseStorageConfig.and(lib_mongo.BaseMongoConfig).and(
   t.object({
     /**
@@ -54,6 +72,12 @@ export const MongoStorageConfig = service_types.configFile.BaseStorageConfig.and
      * This is an experimental option, and may be removed in a future release.
      */
     bulk_read_preference: MongoStorageReadPreference.optional(),
+    /**
+     * Read preference for collection discovery and collection stats used by storage metrics.
+     * For example, use secondaryPreferred to offload collection stats from the primary.
+     * If unset, MongoDB driver defaults are used.
+     */
+    stats_read_preference: MongoStorageReadPreference.optional(),
     /**
      * Throttle clear operations after sync config deploys, by pausing between batches.
      * The rate produces a pause proportional to the previous batch duration.
@@ -68,7 +92,12 @@ export const MongoStorageConfig = service_types.configFile.BaseStorageConfig.and
     /** Maximum concurrent buckets across V3 chunk-compaction jobs. Range: 1–64. Default: 4 with object storage, otherwise 2. */
     chunk_compaction_concurrency: t.number.optional(),
 
-    object_storage: S3ObjectStorageConfig.optional()
+    /** Larger batches improve throughput at the cost of retained memory. Default: medium. */
+    replication_batch_size: MongoReplicationBatchSize.optional(),
+
+    object_storage: S3ObjectStorageConfig.optional(),
+
+    rust_evaluation: RustEvaluationPreference.optional()
   })
 );
 

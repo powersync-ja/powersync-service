@@ -1,12 +1,16 @@
 import * as sqlite from 'node:sqlite';
 
+import { loadRustAddon } from '@powersync/service-rust-types';
+import { resolveRustAddonPath } from '@powersync/service-rust-types/testing';
 import { expect, test } from 'vitest';
+
 import {
   DEFAULT_HYDRATION_STATE,
   HydratedSyncConfig,
   HydrateSyncConfigParams,
   nodeSqlite,
-  SqlSyncRules,
+  parseSyncConfig,
+  SourceTableRef,
   SyncConfig
 } from '../../../../src/index.js';
 
@@ -23,11 +27,17 @@ interface SyncTest {
   ): HydratedSyncConfig;
 }
 
-export const syncTest = test.extend<{ sync: SyncTest }>({
+const rustModuleTest = test.extend('rust', { scope: 'worker' }, async ({}, { onCleanup }) => {
+  const [path, cleanup] = await resolveRustAddonPath();
+  onCleanup(cleanup);
+  return loadRustAddon(path);
+});
+
+export const syncTest = rustModuleTest.extend<{ sync: SyncTest }>({
   sync: async ({}, use) => {
     await use({
       prepareWithoutHydration: (inputs, options) => {
-        const { config, errors } = SqlSyncRules.fromYaml(inputs, { defaultSchema: 'test_schema', throwOnError: false });
+        const { config, errors } = parseSyncConfig(inputs, { defaultSchema: 'test_schema', throwOnError: false });
         if (!options?.allowWarnings) {
           expect(errors).toStrictEqual([]);
         }
@@ -42,3 +52,7 @@ export const syncTest = test.extend<{ sync: SyncTest }>({
     });
   }
 });
+
+export function table(name: string): SourceTableRef {
+  return { name, schema: 'test_schema', connectionTag: 'default' };
+}

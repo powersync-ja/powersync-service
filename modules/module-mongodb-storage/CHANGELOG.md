@@ -1,5 +1,180 @@
 # @powersync/service-module-mongodb-storage
 
+## 0.27.1
+
+### Patch Changes
+
+- @powersync/service-core@1.31.1
+
+## 0.27.0
+
+### Minor Changes
+
+- 88f65dd: Add `rust_evaluation` option to MongoDB storage configurations. When set to `force`, replicated rows are processed through an experimental Rust implementation of Sync Streams.
+
+  Note that the option required incremental reprocessing and `edition: 3` Sync Streams, doesn't support most SQL functions and expressions yet and only works for MongoDB source databases.
+
+### Patch Changes
+
+- Updated dependencies [88f65dd]
+  - @powersync/service-core@1.31.0
+  - @powersync/service-sync-rules@0.45.3
+  - @powersync/lib-services-framework@0.10.8
+  - @powersync/lib-service-mongodb@0.6.39
+
+## 0.26.2
+
+### Patch Changes
+
+- Updated dependencies [67767c0]
+- Updated dependencies [cf6c97d]
+- Updated dependencies [1100d35]
+- Updated dependencies [c47945b]
+  - @powersync/service-sync-rules@0.45.2
+  - @powersync/service-core@1.30.0
+  - @powersync/lib-services-framework@0.10.7
+  - @powersync/lib-service-mongodb@0.6.38
+
+## 0.26.1
+
+### Patch Changes
+
+- 9b0fce0: [MongoDB Storage] Reduce write conflicts between replication and compaction.
+- Updated dependencies [9b0fce0]
+  - @powersync/service-core@1.29.1
+
+## 0.26.0
+
+### Minor Changes
+
+- baea889: [MongoDB Storage] Increase replication performance by pipelining replication work.
+
+### Patch Changes
+
+- f5feba2: Support configurable replication batch sizes.
+- 1f2c010: Use dataSize command to query collection sizes.
+- Updated dependencies [de9deec]
+- Updated dependencies [baea889]
+- Updated dependencies [9bebc41]
+  - @powersync/service-core@1.29.0
+  - @powersync/service-jsonbig@0.18.0
+  - @powersync/service-sync-rules@0.45.1
+  - @powersync/lib-services-framework@0.10.6
+  - @powersync/lib-service-mongodb@0.6.37
+
+## 0.25.0
+
+### Minor Changes
+
+- 58f3e22: Drop unused MongoDB storage v1/v2 collections during stopped-stream cleanup instead of deleting their records individually when no other streams need them. A migration similarly removes existing unused collections. Initialize these collections only when a v1/v2 stream starts, so new v4 instances do not create them.
+
+### Patch Changes
+
+- Updated dependencies [05167d9]
+  - @powersync/service-core@1.28.3
+
+## 0.24.2
+
+### Patch Changes
+
+- 2d50d1e: Fix cleanup of MongoDB replication streams when deploying a sync config that switches from storage version 4 to version 2.
+- 1c953e3: Add `storage.stats_read_preference` for MongoDB collection discovery and collection stats used by storage metrics.
+  - @powersync/service-core@1.28.2
+
+## 0.24.1
+
+### Patch Changes
+
+- a564bf5: [MongoDB storage] Sequential/batched metric calculations to reduce connection pool usage. Tweak idle timeout and metric cache durations.
+- Updated dependencies [a564bf5]
+  - @powersync/lib-service-mongodb@0.6.36
+  - @powersync/service-core@1.28.1
+
+## 0.24.0
+
+### Minor Changes
+
+- ebba2a3: Restructure replication in MongoDB V4 storage to avoid orphaned objects on S3.
+
+### Patch Changes
+
+- 574ddbd: Change license from FSL to Apache-2.0
+- 071507a: Reject sync configs with fatal parsing or source-capability errors before they enter replication. A context-owned `SyncConfigEngine` shares one source-aware parsed config and validation result between replication startup, diagnostics, and manual reprocess guards. The engine loads filesystem, Base64, or inline input on first use and caches the result.
+
+  With `exit_on_error: false`, a rejected startup submission stops pending processing work while preserving active replication, including when active and processing configs share a replication stream. This also stops invalid pending configs persisted by older services. Rejected content is exposed through diagnostics `deploying_sync_rules`. With `exit_on_error: true`, validation failures stop startup before storage changes. Warnings are advisory.
+
+  API-managed deployments share validation and reject fatal submissions before storage changes. Rejected API requests do not cancel accepted pending work or create a local diagnostic overlay.
+
+- b64957d: Improve propagation of abort errors and fix some unhandled rejections.
+- 0c0e688: [MongoDB storage] Move chunks to object storage during compacting, if relevant.
+- 070ef34: Prevent unused publication tables from blocking initial replication after an interruption with Postgres storage or MongoDB storage versions 1 and 2. Tables unused by the sync config no longer create persisted source-table records. Existing affected deployments must explicitly redeploy the sync config after upgrading; restarting the service or reloading unchanged configuration does not clear the existing state.
+- a418960: Evaluate parameter lookups in batches so requests with 996 or more lookups no longer exceed MongoDB's 1000-stage aggregation pipeline limit.
+- Updated dependencies [17a026d]
+- Updated dependencies [ebba2a3]
+- Updated dependencies [7cf585d]
+- Updated dependencies [574ddbd]
+- Updated dependencies [071507a]
+- Updated dependencies [b64957d]
+- Updated dependencies [070ef34]
+- Updated dependencies [85c5e12]
+- Updated dependencies [d951049]
+- Updated dependencies [a8d5c22]
+  - @powersync/service-core@1.28.0
+  - @powersync/service-sync-rules@0.45.0
+  - @powersync/lib-services-framework@0.10.5
+  - @powersync/lib-service-mongodb@0.6.35
+  - @powersync/service-jsonbig@0.17.14
+  - @powersync/service-types@0.21.0
+
+## 0.23.2
+
+### Patch Changes
+
+- @powersync/service-core@1.27.2
+
+## 0.23.1
+
+### Patch Changes
+
+- 44ce423: Add `config.source_table_options` to edition 3 sync configs, including MongoDB pre-filtering expressions. Generate editor schemas with examples and report validation errors at their YAML source locations.
+
+  MongoDB replication pre-filtering is not supported in the Open Edition; unsupported configurations report `PSYNC_S1348`. For example:
+
+  ```yaml
+  config:
+    edition: 3
+    source_table_options:
+      orders:
+        mongodb_filter_expression:
+          $and:
+            - $eq: ['$$doc.active', true]
+            - $in: ['$$doc.status', ['pending', 'shipped']]
+  streams:
+    orders:
+      query: SELECT * FROM orders
+  ```
+
+  Validation and deployment reject filters when the feature is unavailable. Parsing accepts an optional map of connection tags to connection types, rejecting MongoDB pre-filtering expressions on known non-MongoDB sources. Unknown connections or missing connection metadata produce advisory warnings. The service supplies connection metadata during validation, deployment, and filesystem loading. Filesystem-loaded sync configs also run source-capability checks. With `exit_on_error` disabled, configs remain available to diagnostics. Changing source-table options requires replacement processing when deploying a new sync config.
+
+  Source capability validation returns structured `ValidationDiagnostic` entries, allowing multiple fatal issues and
+  advisory warnings. Deployment and reprocessing reject fatal diagnostics while validation continues collecting
+  independent findings. Existing `ReplicationError` consumers retain the same diagnostic shape.
+
+- 4df5d45: Fix memory bloat with V4 storage compacting.
+- Updated dependencies [44ce423]
+- Updated dependencies [51a1a89]
+- Updated dependencies [e703ca5]
+- Updated dependencies [324093e]
+- Updated dependencies [286b0f8]
+- Updated dependencies [51a1a89]
+- Updated dependencies [57ef2f4]
+- Updated dependencies [6700c71]
+  - @powersync/service-sync-rules@0.44.0
+  - @powersync/service-core@1.27.1
+  - @powersync/service-types@0.20.0
+  - @powersync/lib-services-framework@0.10.4
+  - @powersync/lib-service-mongodb@0.6.34
+
 ## 0.23.0
 
 ### Minor Changes

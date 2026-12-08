@@ -87,6 +87,17 @@ export enum ErrorCode {
    */
   PSYNC_S1005 = 'PSYNC_S1005',
 
+  /**
+   * Rust evaluation was forced, but is not possible.
+   *
+   * This happens when `storage.rust_evaluation` is set to `force` for MongoDB bucket storage, but source rows can't be
+   * evaluated with Rust. For example, the Rust addon may not be loaded, the storage version may not support Rust
+   * evaluation, or the deployed sync config may use features not supported by the Rust evaluator.
+   *
+   * Remove the `rust_evaluation` option to evaluate rows in JavaScript instead.
+   */
+  PSYNC_S1006 = 'PSYNC_S1006',
+
   // ## PSYNC_S11xx: Postgres replication issues
 
   /**
@@ -219,6 +230,12 @@ export enum ErrorCode {
    * removed), wal_level_insufficient, idle_timeout (PG 18+).
    */
   PSYNC_S1146 = 'PSYNC_S1146',
+
+  /**
+   * Replication was requested with `slot_failover: true`, but we're connected to a PostgreSQL server without support
+   * for that.
+   */
+  PSYNC_S1147 = 'PSYNC_S1147',
 
   // ## PSYNC_S12xx: MySQL replication issues
 
@@ -583,7 +600,9 @@ export enum ErrorCode {
   PSYNC_S4105 = 'PSYNC_S4105',
 
   /**
-   * Sync config reprocess is blocked because another sync config is deploying.
+   * Sync config reprocess is blocked.
+   *
+   * Another sync config is deploying, or the sync config in the service configuration is invalid.
    */
   PSYNC_S4106 = 'PSYNC_S4106'
 }

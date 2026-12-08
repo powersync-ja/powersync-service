@@ -1,5 +1,53 @@
 # @powersync/service-core-tests
 
+## 0.18.6
+
+### Patch Changes
+
+- Updated dependencies [de9deec]
+- Updated dependencies [baea889]
+- Updated dependencies [9bebc41]
+  - @powersync/service-core@1.29.0
+  - @powersync/service-jsonbig@0.18.0
+  - @powersync/service-sync-rules@0.45.1
+  - @powersync/lib-services-framework@0.10.6
+
+## 0.18.5
+
+### Patch Changes
+
+- 574ddbd: Change license from FSL to Apache-2.0
+- 071507a: Add shared storage regression tests for rejected configured sync configs, including pending deployment cancellation, active config recovery, and diagnostics preservation.
+- Updated dependencies [17a026d]
+- Updated dependencies [ebba2a3]
+- Updated dependencies [7cf585d]
+- Updated dependencies [574ddbd]
+- Updated dependencies [071507a]
+- Updated dependencies [b64957d]
+- Updated dependencies [070ef34]
+- Updated dependencies [85c5e12]
+- Updated dependencies [d951049]
+- Updated dependencies [a8d5c22]
+  - @powersync/service-core@1.28.0
+  - @powersync/service-sync-rules@0.45.0
+  - @powersync/lib-services-framework@0.10.5
+  - @powersync/service-jsonbig@0.17.14
+
+## 0.18.4
+
+### Patch Changes
+
+- Updated dependencies [44ce423]
+- Updated dependencies [51a1a89]
+- Updated dependencies [e703ca5]
+- Updated dependencies [324093e]
+- Updated dependencies [286b0f8]
+- Updated dependencies [57ef2f4]
+- Updated dependencies [6700c71]
+  - @powersync/service-sync-rules@0.44.0
+  - @powersync/service-core@1.27.1
+  - @powersync/lib-services-framework@0.10.4
+
 ## 0.18.3
 
 ### Patch Changes

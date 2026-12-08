@@ -1,5 +1,107 @@
 # @powersync/service-module-core
 
+## 0.3.8
+
+### Patch Changes
+
+- @powersync/service-core@1.31.1
+
+## 0.3.7
+
+### Patch Changes
+
+- Updated dependencies [88f65dd]
+  - @powersync/service-core@1.31.0
+  - @powersync/lib-services-framework@0.10.8
+  - @powersync/service-rsocket-router@0.3.3
+
+## 0.3.6
+
+### Patch Changes
+
+- Updated dependencies [c47945b]
+  - @powersync/service-core@1.30.0
+  - @powersync/lib-services-framework@0.10.7
+  - @powersync/service-rsocket-router@0.3.2
+
+## 0.3.5
+
+### Patch Changes
+
+- Updated dependencies [9b0fce0]
+  - @powersync/service-core@1.29.1
+
+## 0.3.4
+
+### Patch Changes
+
+- Updated dependencies [de9deec]
+- Updated dependencies [baea889]
+  - @powersync/service-core@1.29.0
+  - @powersync/lib-services-framework@0.10.6
+  - @powersync/service-rsocket-router@0.3.1
+
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [05167d9]
+  - @powersync/service-core@1.28.3
+
+## 0.3.2
+
+### Patch Changes
+
+- @powersync/service-core@1.28.2
+
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [a564bf5]
+  - @powersync/service-core@1.28.1
+
+## 0.3.0
+
+### Minor Changes
+
+- 85c5e12: Add `powersync_sync_connections_total` to track sync stream close outcomes and setup rejections across HTTP and RSocket.
+
+### Patch Changes
+
+- 574ddbd: Change license from FSL to Apache-2.0
+- Updated dependencies [17a026d]
+- Updated dependencies [ebba2a3]
+- Updated dependencies [574ddbd]
+- Updated dependencies [071507a]
+- Updated dependencies [b64957d]
+- Updated dependencies [85c5e12]
+  - @powersync/service-core@1.28.0
+  - @powersync/service-rsocket-router@0.3.0
+  - @powersync/lib-services-framework@0.10.5
+  - @powersync/service-types@0.21.0
+
+## 0.2.38
+
+### Patch Changes
+
+- @powersync/service-core@1.27.2
+
+## 0.2.37
+
+### Patch Changes
+
+- 286b0f8: Update WebSocket and HTTP dependencies to address reported security vulnerabilities. Update the OpenTelemetry metrics exporters to remove the protobufjs dependency and include metrics security fixes.
+- Updated dependencies [44ce423]
+- Updated dependencies [51a1a89]
+- Updated dependencies [286b0f8]
+- Updated dependencies [51a1a89]
+- Updated dependencies [57ef2f4]
+  - @powersync/service-core@1.27.1
+  - @powersync/service-types@0.20.0
+  - @powersync/lib-services-framework@0.10.4
+  - @powersync/service-rsocket-router@0.2.29
+
 ## 0.2.36
 
 ### Patch Changes

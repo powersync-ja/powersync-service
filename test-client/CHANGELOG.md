@@ -1,5 +1,88 @@
 # test-client
 
+## 0.1.94
+
+### Patch Changes
+
+- @powersync/service-core@1.31.1
+
+## 0.1.93
+
+### Patch Changes
+
+- Updated dependencies [88f65dd]
+  - @powersync/service-core@1.31.0
+
+## 0.1.92
+
+### Patch Changes
+
+- Updated dependencies [c47945b]
+  - @powersync/service-core@1.30.0
+
+## 0.1.91
+
+### Patch Changes
+
+- Updated dependencies [9b0fce0]
+  - @powersync/service-core@1.29.1
+
+## 0.1.90
+
+### Patch Changes
+
+- Updated dependencies [de9deec]
+- Updated dependencies [baea889]
+  - @powersync/service-core@1.29.0
+
+## 0.1.89
+
+### Patch Changes
+
+- Updated dependencies [05167d9]
+  - @powersync/service-core@1.28.3
+
+## 0.1.88
+
+### Patch Changes
+
+- @powersync/service-core@1.28.2
+
+## 0.1.87
+
+### Patch Changes
+
+- Updated dependencies [a564bf5]
+  - @powersync/service-core@1.28.1
+
+## 0.1.86
+
+### Patch Changes
+
+- Updated dependencies [17a026d]
+- Updated dependencies [ebba2a3]
+- Updated dependencies [574ddbd]
+- Updated dependencies [071507a]
+- Updated dependencies [b64957d]
+- Updated dependencies [85c5e12]
+  - @powersync/service-core@1.28.0
+
+## 0.1.85
+
+### Patch Changes
+
+- @powersync/service-core@1.27.2
+
+## 0.1.84
+
+### Patch Changes
+
+- Updated dependencies [44ce423]
+- Updated dependencies [51a1a89]
+- Updated dependencies [286b0f8]
+- Updated dependencies [57ef2f4]
+  - @powersync/service-core@1.27.1
+
 ## 0.1.83
 
 ### Patch Changes

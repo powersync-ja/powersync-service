@@ -6,13 +6,16 @@ import {
   EventDefinitionId,
   HydratedEventDescriptor,
   HydratedSyncConfig,
+  MatchingRustSources,
   MatchingSources,
   ParameterIndexId,
   ParameterIndexLookupCreator,
+  RustSourceTable,
   SourceTableRef
 } from '@powersync/service-sync-rules';
 import * as bson from 'bson';
 import { ReplicaIdColumn, SourceTableDocumentV3 } from './models.js';
+import type { RustEvaluatorOptions } from './MongoRustEvaluator.js';
 
 export interface SourceTableIdentity {
   schema: string;
@@ -49,6 +52,7 @@ export interface SourceTableReconciliationContext {
    * Source metadata for records created by this resolution.
    */
   newTableSourceMetadata: JsonValue;
+  rust: RustEvaluatorOptions | null;
 }
 
 export interface SourceTableReconciliationPlan {
@@ -251,13 +255,14 @@ class SourceTableReconciliationPlanner {
   }
 
   private sourceTableFor(doc: SourceTableDocumentV3, memberships: SourceTableMembershipIds): storage.SourceTable {
-    const { connectionTag, syncConfig, mapping, desired, storeCurrentData } = this.context;
+    const { connectionTag, syncConfig, mapping, desired, storeCurrentData, rust } = this.context;
     const built = sourceTableFromDocument(
       doc,
       connectionTag,
       syncConfig,
       mapping,
       desired.eventDefinitionById,
+      rust,
       matchingSourcesFor(desired, memberships),
       memberships
     );
@@ -297,7 +302,8 @@ export function createNewSourceTable(
     mapping,
     desired,
     storeCurrentData,
-    newTableSourceMetadata
+    newTableSourceMetadata,
+    rust
   } = context;
   const doc: SourceTableDocumentV3 = {
     _id: id,
@@ -320,6 +326,7 @@ export function createNewSourceTable(
     syncConfig,
     mapping,
     desired.eventDefinitionById,
+    rust,
     matchingSourcesFor(desired, memberships),
     memberships
   );
@@ -346,16 +353,38 @@ function sourceTableMembershipsFromDocument(
   };
 }
 
+function rustSourceTableFor(
+  syncConfig: HydratedSyncConfig,
+  rust: RustEvaluatorOptions | null,
+  memberships: MatchingSources,
+  ref: SourceTableRef
+): RustSourceTable | undefined {
+  if (rust == null) {
+    return undefined;
+  }
+  if (memberships.bucketDataSources.length == 0 && memberships.parameterLookupSources.length == 0) {
+    return undefined;
+  }
+
+  return MatchingRustSources.prepare(syncConfig, rust.addon, memberships)?.table(ref);
+}
+
 export function sourceTableFromDocument(
   doc: SourceTableDocumentV3,
   connectionTag: string,
   syncConfig: HydratedSyncConfig,
   mapping: BucketDefinitionMapping,
   eventById: ReadonlyMap<EventDefinitionId, HydratedEventDescriptor>,
+  rust: RustEvaluatorOptions | null,
   memberships?: MatchingSources,
   membershipIds?: SourceTableMembershipIds
 ): storage.SourceTable {
   const resolvedMemberships = memberships ?? sourceTableMembershipsFromDocument(doc, syncConfig, mapping);
+  const ref: SourceTableRef = {
+    connectionTag,
+    schema: doc.schema_name,
+    name: doc.table_name
+  };
   const resolvedMembershipIds = membershipIds ?? {
     bucketDataSourceIds: resolvedMemberships.bucketDataSources.map((source) => mapping.bucketSourceId(source)),
     parameterLookupSourceIds: resolvedMemberships.parameterLookupSources.map((source) =>
@@ -365,11 +394,7 @@ export function sourceTableFromDocument(
   };
   const table = new storage.SourceTable({
     id: doc._id,
-    ref: {
-      connectionTag,
-      schema: doc.schema_name,
-      name: doc.table_name
-    },
+    ref,
     objectId: doc.relation_id,
     replicaIdColumns:
       doc.replica_id_columns?.map(
@@ -381,7 +406,8 @@ export function sourceTableFromDocument(
     bucketDataSourceIds: new Set(resolvedMembershipIds.bucketDataSourceIds),
     parameterLookupSourceIds: new Set(resolvedMembershipIds.parameterLookupSourceIds),
     eventDefinitionIds: new Set(resolvedMembershipIds.eventDefinitionIds),
-    sourceMetadata: doc.source_metadata ?? null
+    sourceMetadata: doc.source_metadata ?? null,
+    rustSourceTable: rustSourceTableFor(syncConfig, rust, resolvedMemberships, ref)
   });
   table.syncData = table.bucketDataSources.length > 0;
   table.syncParameters = table.parameterLookupSources.length > 0;

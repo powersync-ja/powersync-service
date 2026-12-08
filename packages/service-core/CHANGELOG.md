@@ -1,5 +1,147 @@
 # @powersync/service-core
 
+## 1.31.1
+
+## 1.31.0
+
+### Minor Changes
+
+- 88f65dd: Add `rust_evaluation` option to MongoDB storage configurations. When set to `force`, replicated rows are processed through an experimental Rust implementation of Sync Streams.
+
+  Note that the option required incremental reprocessing and `edition: 3` Sync Streams, doesn't support most SQL functions and expressions yet and only works for MongoDB source databases.
+
+### Patch Changes
+
+- Updated dependencies [88f65dd]
+  - @powersync/service-rust-types@0.1.1
+  - @powersync/service-sync-rules@0.45.3
+  - @powersync/lib-services-framework@0.10.8
+  - @powersync/service-rsocket-router@0.3.3
+
+## 1.30.0
+
+### Patch Changes
+
+- c47945b: Run internal storage migrations in the order of their names, instead of the order `fs.readdir` returns them in.
+- Updated dependencies [67767c0]
+- Updated dependencies [bc89e42]
+- Updated dependencies [cf6c97d]
+- Updated dependencies [1100d35]
+  - @powersync/service-sync-rules@0.45.2
+  - @powersync/service-rust-types@0.1.0
+  - @powersync/lib-services-framework@0.10.7
+  - @powersync/service-rsocket-router@0.3.2
+
+## 1.29.1
+
+### Patch Changes
+
+- 9b0fce0: [MongoDB Storage] Reduce write conflicts between replication and compaction.
+
+## 1.29.0
+
+### Minor Changes
+
+- baea889: [MongoDB Storage] Increase replication performance by pipelining replication work.
+
+### Patch Changes
+
+- de9deec: Fix reprocess endpoints returning a 500 error when the sync config file in the service configuration cannot be read by the API process.
+- Updated dependencies [9bebc41]
+  - @powersync/service-jsonbig@0.18.0
+  - @powersync/service-sync-rules@0.45.1
+  - @powersync/lib-services-framework@0.10.6
+  - @powersync/service-rsocket-router@0.3.1
+
+## 1.28.3
+
+### Patch Changes
+
+- 05167d9: Bump Node.js to 24.22.3
+
+## 1.28.2
+
+## 1.28.1
+
+### Patch Changes
+
+- a564bf5: [MongoDB storage] Sequential/batched metric calculations to reduce connection pool usage. Tweak idle timeout and metric cache durations.
+
+## 1.28.0
+
+### Minor Changes
+
+- ebba2a3: Restructure replication in MongoDB V4 storage to avoid orphaned objects on S3.
+- 85c5e12: Add `powersync_sync_connections_total` to track sync stream close outcomes and setup rejections across HTTP and RSocket.
+
+### Patch Changes
+
+- 17a026d: Improve the error raised when loading an unrecognized connection or storage type: the message now lists the supported types, and is raised as a `ServiceError` with code `PSYNC_S3201` instead of a plain `Error`.
+- 574ddbd: Change license from FSL to Apache-2.0
+- 071507a: Reject sync configs with fatal parsing or source-capability errors before they enter replication. A context-owned `SyncConfigEngine` shares one source-aware parsed config and validation result between replication startup, diagnostics, and manual reprocess guards. The engine loads filesystem, Base64, or inline input on first use and caches the result.
+
+  With `exit_on_error: false`, a rejected startup submission stops pending processing work while preserving active replication, including when active and processing configs share a replication stream. This also stops invalid pending configs persisted by older services. Rejected content is exposed through diagnostics `deploying_sync_rules`. With `exit_on_error: true`, validation failures stop startup before storage changes. Warnings are advisory.
+
+  API-managed deployments share validation and reject fatal submissions before storage changes. Rejected API requests do not cancel accepted pending work or create a local diagnostic overlay.
+
+- b64957d: Improve propagation of abort errors and fix some unhandled rejections.
+- Updated dependencies [7cf585d]
+- Updated dependencies [574ddbd]
+- Updated dependencies [070ef34]
+- Updated dependencies [85c5e12]
+- Updated dependencies [d951049]
+- Updated dependencies [a8d5c22]
+  - @powersync/service-sync-rules@0.45.0
+  - @powersync/service-rsocket-router@0.3.0
+  - @powersync/lib-services-framework@0.10.5
+  - @powersync/service-jsonbig@0.17.14
+  - @powersync/service-types@0.21.0
+
+## 1.27.2
+
+## 1.27.1
+
+### Patch Changes
+
+- 44ce423: Add `config.source_table_options` to edition 3 sync configs, including MongoDB pre-filtering expressions. Generate editor schemas with examples and report validation errors at their YAML source locations.
+
+  MongoDB replication pre-filtering is not supported in the Open Edition; unsupported configurations report `PSYNC_S1348`. For example:
+
+  ```yaml
+  config:
+    edition: 3
+    source_table_options:
+      orders:
+        mongodb_filter_expression:
+          $and:
+            - $eq: ['$$doc.active', true]
+            - $in: ['$$doc.status', ['pending', 'shipped']]
+  streams:
+    orders:
+      query: SELECT * FROM orders
+  ```
+
+  Validation and deployment reject filters when the feature is unavailable. Parsing accepts an optional map of connection tags to connection types, rejecting MongoDB pre-filtering expressions on known non-MongoDB sources. Unknown connections or missing connection metadata produce advisory warnings. The service supplies connection metadata during validation, deployment, and filesystem loading. Filesystem-loaded sync configs also run source-capability checks. With `exit_on_error` disabled, configs remain available to diagnostics. Changing source-table options requires replacement processing when deploying a new sync config.
+
+  Source capability validation returns structured `ValidationDiagnostic` entries, allowing multiple fatal issues and
+  advisory warnings. Deployment and reprocessing reject fatal diagnostics while validation continues collecting
+  independent findings. Existing `ReplicationError` consumers retain the same diagnostic shape.
+
+- 51a1a89: Add `service.version` and `sync_config_source` to diagnostics endpoint.
+- 286b0f8: Update WebSocket and HTTP dependencies to address reported security vulnerabilities. Update the OpenTelemetry metrics exporters to remove the protobufjs dependency and include metrics security fixes.
+- 57ef2f4: Report a non-fatal deprecation warning when a sync config uses legacy Sync Rules (`bucket_definitions:`). It appears in the `/api/admin/v1/diagnostics` and `/api/admin/v1/validate` responses with `level: 'warning'`, and the service now logs sync config errors and warnings when it loads or deploys a sync config.
+- Updated dependencies [44ce423]
+- Updated dependencies [e703ca5]
+- Updated dependencies [324093e]
+- Updated dependencies [286b0f8]
+- Updated dependencies [51a1a89]
+- Updated dependencies [57ef2f4]
+- Updated dependencies [6700c71]
+  - @powersync/service-sync-rules@0.44.0
+  - @powersync/service-types@0.20.0
+  - @powersync/lib-services-framework@0.10.4
+  - @powersync/service-rsocket-router@0.2.29
+
 ## 1.27.0
 
 ### Minor Changes

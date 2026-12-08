@@ -12,6 +12,7 @@ dist
 **/lib
 */public
 **/coverage
+**/benchmark-artifacts
 
 npm-error.log
 .pnpm-debug.log
@@ -27,3 +28,6 @@ packages/*/manifest.json
 
 # Local implementation plans
 /plans/
+
+# Rust build directory
+/target/

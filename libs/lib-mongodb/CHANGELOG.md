@@ -1,5 +1,44 @@
 # @powersync/lib-service-mongodb
 
+## 0.6.39
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.8
+
+## 0.6.38
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.7
+
+## 0.6.37
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.6
+
+## 0.6.36
+
+### Patch Changes
+
+- a564bf5: [MongoDB storage] Sequential/batched metric calculations to reduce connection pool usage. Tweak idle timeout and metric cache durations.
+
+## 0.6.35
+
+### Patch Changes
+
+- 574ddbd: Change license from FSL to Apache-2.0
+- Updated dependencies [574ddbd]
+  - @powersync/lib-services-framework@0.10.5
+
+## 0.6.34
+
+### Patch Changes
+
+- Updated dependencies [44ce423]
+  - @powersync/lib-services-framework@0.10.4
+
 ## 0.6.33
 
 ### Patch Changes

@@ -1,5 +1,43 @@
 # @powersync/service-rsocket-router
 
+## 0.3.3
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.8
+
+## 0.3.2
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.7
+
+## 0.3.1
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.6
+
+## 0.3.0
+
+### Minor Changes
+
+- 85c5e12: Add `powersync_sync_connections_total` to track sync stream close outcomes and setup rejections across HTTP and RSocket.
+
+### Patch Changes
+
+- 574ddbd: Change license from FSL to Apache-2.0
+- Updated dependencies [574ddbd]
+  - @powersync/lib-services-framework@0.10.5
+
+## 0.2.29
+
+### Patch Changes
+
+- 286b0f8: Update WebSocket and HTTP dependencies to address reported security vulnerabilities. Update the OpenTelemetry metrics exporters to remove the protobufjs dependency and include metrics security fixes.
+- Updated dependencies [44ce423]
+  - @powersync/lib-services-framework@0.10.4
+
 ## 0.2.28
 
 ### Patch Changes

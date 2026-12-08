@@ -1,10 +1,12 @@
 import {
+  estimateDefaultSnapshotCount,
   filterMongoReplicationStream,
   MongoReplicationFilter,
   MongoReplicationFilterResult,
   MongoReplicationQueryProvider,
   parseMongoReplicationStream,
-  RawMongoReplicationStreamBatch
+  RawMongoReplicationStreamBatch,
+  singleSnapshotPartition
 } from '@module/index.js';
 import { mongo } from '@powersync/lib-service-mongodb';
 import { expect, test } from 'vitest';
@@ -19,7 +21,9 @@ test('example: replicate only documents with public IDs and preserve filtered pr
       ? MongoReplicationFilterResult.KEEP
       : MongoReplicationFilterResult.EXCLUDE;
   const provider: MongoReplicationQueryProvider = {
-    getSnapshotFilter: () => ({ $expr: { $regexMatch: { input: '$_id', regex: '^public-' } } }),
+    getSnapshotPartitions: async () =>
+      singleSnapshotPartition({ $expr: { $regexMatch: { input: '$_id', regex: '^public-' } } }),
+    estimateSnapshotCount: estimateDefaultSnapshotCount,
     openChangeStream: ({ open }) => filterMongoReplicationStream({ batches: open({}), filter })
   };
 

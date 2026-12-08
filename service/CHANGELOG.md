@@ -1,5 +1,234 @@
 # @powersync/service-image
 
+## 1.31.1
+
+### Patch Changes
+
+- Updated dependencies [a9ad985]
+- Updated dependencies [a9ad985]
+  - @powersync/service-module-mongodb@0.23.0
+  - @powersync/service-core@1.31.1
+  - @powersync/service-module-convex@0.4.13
+  - @powersync/service-module-core@0.3.8
+  - @powersync/service-module-mongodb-storage@0.27.1
+  - @powersync/service-module-mssql@0.10.14
+  - @powersync/service-module-mysql@0.16.14
+  - @powersync/service-module-postgres@0.23.13
+  - @powersync/service-module-postgres-storage@0.19.13
+
+## 1.31.0
+
+### Minor Changes
+
+- 88f65dd: Add `rust_evaluation` option to MongoDB storage configurations. When set to `force`, replicated rows are processed through an experimental Rust implementation of Sync Streams.
+
+  Note that the option required incremental reprocessing and `edition: 3` Sync Streams, doesn't support most SQL functions and expressions yet and only works for MongoDB source databases.
+
+### Patch Changes
+
+- Updated dependencies [88f65dd]
+  - @powersync/service-module-mongodb-storage@0.27.0
+  - @powersync/service-core@1.31.0
+  - @powersync/service-module-mongodb@0.22.9
+  - @powersync/service-module-convex@0.4.12
+  - @powersync/service-module-mssql@0.10.13
+  - @powersync/service-module-mysql@0.16.13
+  - @powersync/service-module-postgres@0.23.12
+  - @powersync/service-module-core@0.3.7
+  - @powersync/service-module-postgres-storage@0.19.12
+  - @powersync/lib-services-framework@0.10.8
+  - @powersync/service-rsocket-router@0.3.3
+
+## 1.30.0
+
+### Minor Changes
+
+- bc89e42: Prepare Rust module to accelerate some PowerSync Service features.
+
+### Patch Changes
+
+- Updated dependencies [76a5e71]
+- Updated dependencies [90d5bd7]
+- Updated dependencies [c47945b]
+  - @powersync/service-module-mongodb@0.22.8
+  - @powersync/service-module-mssql@0.10.12
+  - @powersync/service-core@1.30.0
+  - @powersync/lib-services-framework@0.10.7
+  - @powersync/service-module-convex@0.4.11
+  - @powersync/service-module-mongodb-storage@0.26.2
+  - @powersync/service-module-mysql@0.16.12
+  - @powersync/service-module-postgres@0.23.11
+  - @powersync/service-module-postgres-storage@0.19.11
+  - @powersync/service-module-core@0.3.6
+  - @powersync/service-rsocket-router@0.3.2
+
+## 1.29.1
+
+### Patch Changes
+
+- Updated dependencies [9b0fce0]
+  - @powersync/service-module-mongodb-storage@0.26.1
+  - @powersync/service-core@1.29.1
+  - @powersync/service-module-convex@0.4.10
+  - @powersync/service-module-mongodb@0.22.7
+  - @powersync/service-module-mssql@0.10.11
+  - @powersync/service-module-mysql@0.16.11
+  - @powersync/service-module-postgres@0.23.10
+  - @powersync/service-module-core@0.3.5
+  - @powersync/service-module-postgres-storage@0.19.10
+
+## 1.29.0
+
+### Minor Changes
+
+- 136f733: Add the `slot_failover` boolean option for PostgreSQL sources, allowing replication slots to sync to physical standbys during switchovers.
+
+### Patch Changes
+
+- Updated dependencies [de9deec]
+- Updated dependencies [f5feba2]
+- Updated dependencies [baea889]
+- Updated dependencies [136f733]
+- Updated dependencies [1f2c010]
+  - @powersync/service-core@1.29.0
+  - @powersync/service-module-mongodb-storage@0.26.0
+  - @powersync/service-module-postgres@0.23.9
+  - @powersync/service-module-mongodb@0.22.6
+  - @powersync/service-module-convex@0.4.9
+  - @powersync/service-module-core@0.3.4
+  - @powersync/service-module-mssql@0.10.10
+  - @powersync/service-module-mysql@0.16.10
+  - @powersync/service-module-postgres-storage@0.19.9
+  - @powersync/lib-services-framework@0.10.6
+  - @powersync/service-rsocket-router@0.3.1
+
+## 1.28.3
+
+### Patch Changes
+
+- 05167d9: Bump Node.js to 24.22.3
+- Updated dependencies [58f3e22]
+- Updated dependencies [05167d9]
+  - @powersync/service-module-mongodb-storage@0.25.0
+  - @powersync/service-core@1.28.3
+  - @powersync/service-module-convex@0.4.8
+  - @powersync/service-module-mongodb@0.22.5
+  - @powersync/service-module-mssql@0.10.9
+  - @powersync/service-module-mysql@0.16.9
+  - @powersync/service-module-postgres@0.23.8
+  - @powersync/service-module-core@0.3.3
+  - @powersync/service-module-postgres-storage@0.19.8
+
+## 1.28.2
+
+### Patch Changes
+
+- Updated dependencies [2d50d1e]
+- Updated dependencies [1c953e3]
+- Updated dependencies [e104596]
+  - @powersync/service-module-mongodb-storage@0.24.2
+  - @powersync/service-module-postgres-storage@0.19.7
+  - @powersync/service-module-convex@0.4.7
+  - @powersync/service-module-mongodb@0.22.4
+  - @powersync/service-module-mssql@0.10.8
+  - @powersync/service-module-mysql@0.16.8
+  - @powersync/service-module-postgres@0.23.7
+  - @powersync/service-core@1.28.2
+  - @powersync/service-module-core@0.3.2
+
+## 1.28.1
+
+### Patch Changes
+
+- Updated dependencies [a564bf5]
+  - @powersync/service-module-mongodb-storage@0.24.1
+  - @powersync/service-core@1.28.1
+  - @powersync/service-module-convex@0.4.6
+  - @powersync/service-module-mongodb@0.22.3
+  - @powersync/service-module-mssql@0.10.7
+  - @powersync/service-module-mysql@0.16.7
+  - @powersync/service-module-postgres@0.23.6
+  - @powersync/service-module-core@0.3.1
+  - @powersync/service-module-postgres-storage@0.19.6
+
+## 1.28.0
+
+### Minor Changes
+
+- 500475b: Switch to alpine base image and Node v24.22.2
+
+### Patch Changes
+
+- 574ddbd: Change license from FSL to Apache-2.0
+- Updated dependencies [ebba2a3]
+- Updated dependencies [17a026d]
+- Updated dependencies [ebba2a3]
+- Updated dependencies [574ddbd]
+- Updated dependencies [071507a]
+- Updated dependencies [b64957d]
+- Updated dependencies [071507a]
+- Updated dependencies [f75978e]
+- Updated dependencies [0c0e688]
+- Updated dependencies [070ef34]
+- Updated dependencies [cc6d30b]
+- Updated dependencies [071507a]
+- Updated dependencies [85c5e12]
+- Updated dependencies [a418960]
+  - @powersync/service-module-postgres@0.23.5
+  - @powersync/service-module-mongodb@0.22.2
+  - @powersync/service-module-convex@0.4.5
+  - @powersync/service-module-mssql@0.10.6
+  - @powersync/service-module-mysql@0.16.6
+  - @powersync/service-core@1.28.0
+  - @powersync/service-module-mongodb-storage@0.24.0
+  - @powersync/service-module-postgres-storage@0.19.5
+  - @powersync/service-rsocket-router@0.3.0
+  - @powersync/service-module-core@0.3.0
+  - @powersync/lib-services-framework@0.10.5
+
+## 1.27.2
+
+### Patch Changes
+
+- 9a06627: Node v24.22.1
+  - @powersync/service-core@1.27.2
+  - @powersync/service-module-convex@0.4.4
+  - @powersync/service-module-core@0.2.38
+  - @powersync/service-module-mongodb@0.22.1
+  - @powersync/service-module-mongodb-storage@0.23.2
+  - @powersync/service-module-mssql@0.10.5
+  - @powersync/service-module-mysql@0.16.5
+  - @powersync/service-module-postgres@0.23.4
+  - @powersync/service-module-postgres-storage@0.19.4
+
+## 1.27.1
+
+### Patch Changes
+
+- 0c995fe: Update CA bundles
+- 0c995fe: Node v24.22.0
+- 286b0f8: Update WebSocket and HTTP dependencies to address reported security vulnerabilities. Update the OpenTelemetry metrics exporters to remove the protobufjs dependency and include metrics security fixes.
+- 286b0f8: Update Node.js to 24.21.0.
+- Updated dependencies [f6ba406]
+- Updated dependencies [44ce423]
+- Updated dependencies [51a1a89]
+- Updated dependencies [fff5024]
+- Updated dependencies [4df5d45]
+- Updated dependencies [286b0f8]
+- Updated dependencies [1decb46]
+- Updated dependencies [57ef2f4]
+  - @powersync/service-module-mongodb@0.22.0
+  - @powersync/service-core@1.27.1
+  - @powersync/service-module-postgres@0.23.3
+  - @powersync/service-module-mysql@0.16.4
+  - @powersync/service-module-mssql@0.10.4
+  - @powersync/service-module-convex@0.4.3
+  - @powersync/service-module-mongodb-storage@0.23.1
+  - @powersync/service-module-postgres-storage@0.19.3
+  - @powersync/lib-services-framework@0.10.4
+  - @powersync/service-module-core@0.2.37
+  - @powersync/service-rsocket-router@0.2.29
+
 ## 1.27.0
 
 ### Patch Changes

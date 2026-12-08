@@ -2,14 +2,26 @@ import * as lib_mongo from '@powersync/lib-service-mongodb';
 import { mongo } from '@powersync/lib-service-mongodb';
 import { Logger } from '@powersync/lib-services-framework';
 import { BucketDefinitionMapping, storage } from '@powersync/service-core';
-import { EvaluatedParameters, EvaluatedRow } from '@powersync/service-sync-rules';
+import { EvaluatedParameters, EvaluatedRow, RustParameter, RustRow } from '@powersync/service-sync-rules';
 import * as bson from 'bson';
 import { retryOnMongoMaxTimeMSExpired } from '../../../utils/util.js';
+import { REPLICATION_READ_OPTIONS, REPLICATION_WRITE_OPTIONS } from '../MongoReplicationOptions.js';
 import { cacheKey } from '../OperationBatch.js';
 import { LoadedSourceRecord, SourceRecordLookupEntry, SourceRecordStore } from '../common/SourceRecordStore.js';
 import { VersionedPowerSyncMongoV3 } from './VersionedPowerSyncMongoV3.js';
 import { CurrentDataDocumentV3, serializeParameterLookup, SourceTableDocumentV3 } from './models.js';
 
+/**
+ * Source-record access for v3/v4 preparation and post-commit cleanup.
+ *
+ * The loadSizes(), loadDocuments() and loadTruncateBatch() methods are preparation
+ * reads: callers must hold the lease's writer mutex and use its shared causal
+ * session outside any transaction. These reads always request primary/majority
+ * consistency. The lease pipeline advances the session clock from confirmed
+ * publications before reads, and overlays pending source-record versions while
+ * publication proceeds on a separate session. Pin those versions through reads
+ * that overlap commit. Publication never repeats these reads on transaction retry.
+ */
 export class SourceRecordStoreV3 implements SourceRecordStore {
   constructor(
     private readonly db: VersionedPowerSyncMongoV3,
@@ -17,20 +29,30 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
     private readonly mapping: BucketDefinitionMapping
   ) {}
 
-  mapEvaluatedBuckets(evaluated: EvaluatedRow[]): LoadedSourceRecord['buckets'] {
+  mapEvaluatedBuckets(evaluated: (EvaluatedRow | RustRow)[]): LoadedSourceRecord['buckets'] {
     return evaluated.map((entry) => ({
-      definitionId: this.mapping.bucketSourceId(entry.source),
+      definitionId: this.mapping.bucketSourceId('scope' in entry ? entry.scope.source : entry.source),
       bucket: entry.bucket,
       table: entry.table,
       id: entry.id
     }));
   }
 
-  mapParameterLookups(paramEvaluated: EvaluatedParameters[]): LoadedSourceRecord['lookups'] {
-    return paramEvaluated.map((entry) => ({
-      indexId: this.mapping.parameterLookupId(entry.lookup.source),
-      lookup: serializeParameterLookup(entry.lookup)
-    }));
+  mapParameterLookups(paramEvaluated: (EvaluatedParameters | RustParameter)[]): LoadedSourceRecord['lookups'] {
+    return paramEvaluated.map((entry) => {
+      if ('inputs' in entry) {
+        // Evaluated in Rust, which serializes inputs in the same format as serializeParameterLookup.
+        return {
+          indexId: this.mapping.parameterLookupId(entry.scope.source),
+          lookup: new bson.Binary(entry.inputs)
+        };
+      }
+
+      return {
+        indexId: this.mapping.parameterLookupId(entry.lookup.source),
+        lookup: serializeParameterLookup(entry.lookup)
+      };
+    });
   }
 
   private createLoadedDocument(
@@ -60,7 +82,7 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
 
   async loadSizes(session: mongo.ClientSession, entries: SourceRecordLookupEntry[]): Promise<Map<string, number>> {
     const sizes = new Map<string, number>();
-    for (const [sourceTableId, replicaIds] of this.groupEntries(entries)) {
+    for (const { sourceTableId, replicaIds } of this.groupEntries(entries)) {
       const filter = {
         _id: { $in: replicaIds as any[] }
       } as unknown as mongo.Filter<CurrentDataDocumentV3>;
@@ -78,7 +100,7 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
               }
             }
           ],
-          { session }
+          { session, ...REPLICATION_READ_OPTIONS }
         );
       for await (const doc of sizeCursor.stream()) {
         sizes.set(cacheKey(sourceTableId, doc._id), doc.size);
@@ -94,13 +116,15 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
   ): Promise<Map<string, LoadedSourceRecord>> {
     const documents = new Map<string, LoadedSourceRecord>();
     const projection = idsOnly ? { _id: 1 } : undefined;
-    for (const [sourceTableId, replicaIds] of this.groupEntries(entries)) {
+    for (const { sourceTableId, replicaIds } of this.groupEntries(entries)) {
       const filter = {
         _id: { $in: replicaIds as any[] }
       } as unknown as mongo.Filter<CurrentDataDocumentV3>;
-      const cursor = this.db
-        .sourceRecords(this.replicationStreamId, sourceTableId)
-        .find(filter, { session, projection });
+      const cursor = this.db.sourceRecords(this.replicationStreamId, sourceTableId).find(filter, {
+        session,
+        projection,
+        ...REPLICATION_READ_OPTIONS
+      });
       for await (const doc of cursor.stream()) {
         const loaded = this.createLoadedDocument(
           sourceTableId,
@@ -131,7 +155,8 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
           lookups: 1
         },
         limit,
-        session
+        session,
+        ...REPLICATION_READ_OPTIONS
       }
     );
     return (await cursor.toArray()).map((doc) =>
@@ -182,7 +207,9 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
     }
 
     if (sourceTableUpdates.length > 0) {
-      await this.db.sourceTables(this.replicationStreamId).bulkWrite(sourceTableUpdates, { ordered: false });
+      await this.db
+        .sourceTables(this.replicationStreamId)
+        .bulkWrite(sourceTableUpdates, { ordered: false, ...REPLICATION_WRITE_OPTIONS });
     }
     if (deletedCount > 0) {
       logger.info(`Cleaned up ${deletedCount} pending delete current_data records for checkpoint ${lastCheckpoint}`);
@@ -195,6 +222,8 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
     lastCheckpoint: bigint,
     logger: Logger
   ) {
+    // A previous owner's in-flight cleanup must commute with a new
+    // publisher: live upserts clear pending_delete and never match.
     return retryOnMongoMaxTimeMSExpired(
       () =>
         collection.deleteMany(
@@ -202,7 +231,8 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
             pending_delete: { $exists: true, $lte: lastCheckpoint }
           },
           {
-            maxTimeMS: lib_mongo.db.MONGO_CLEAR_OPERATION_TIMEOUT_MS
+            maxTimeMS: lib_mongo.db.MONGO_CLEAR_OPERATION_TIMEOUT_MS,
+            ...REPLICATION_WRITE_OPTIONS
           }
         ),
       {
@@ -214,13 +244,23 @@ export class SourceRecordStoreV3 implements SourceRecordStore {
     );
   }
 
-  private groupEntries(entries: SourceRecordLookupEntry[]): Map<bson.ObjectId, storage.ReplicaId[]> {
-    const grouped = new Map<bson.ObjectId, storage.ReplicaId[]>();
+  /** Group table IDs by value and deduplicate replica IDs, preserving first-seen order. */
+  private groupEntries(
+    entries: SourceRecordLookupEntry[]
+  ): { sourceTableId: bson.ObjectId; replicaIds: storage.ReplicaId[] }[] {
+    const grouped = new Map<string, { sourceTableId: bson.ObjectId; replicas: Map<string, storage.ReplicaId> }>();
     for (const entry of entries) {
-      const existing = grouped.get(entry.sourceTableId) ?? [];
-      existing.push(entry.replicaId);
-      grouped.set(entry.sourceTableId, existing);
+      const key = entry.sourceTableId.toHexString();
+      let group = grouped.get(key);
+      if (group == null) {
+        group = { sourceTableId: entry.sourceTableId, replicas: new Map() };
+        grouped.set(key, group);
+      }
+      group.replicas.set(cacheKey(entry.sourceTableId, entry.replicaId), entry.replicaId);
     }
-    return grouped;
+    return [...grouped.values()].map(({ sourceTableId, replicas }) => ({
+      sourceTableId,
+      replicaIds: [...replicas.values()]
+    }));
   }
 }

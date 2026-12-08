@@ -4,8 +4,8 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "1.27.0",
-  "license": "FSL-1.1-ALv2",
+  "version": "1.31.1",
+  "license": "Apache-2.0",
   "type": "module",
   "exports": "./dist/index.js",
   "scripts": {
@@ -25,6 +25,7 @@
     "@powersync/lib-services-framework": "workspace:*",
     "@powersync/service-jsonbig": "workspace:*",
     "@powersync/service-rsocket-router": "workspace:*",
+    "@powersync/service-rust-types": "workspace:*",
     "@powersync/service-sync-rules": "workspace:*",
     "@powersync/service-types": "workspace:*",
     "async": "^3.2.4",
@@ -33,7 +34,6 @@
     "commander": "^12.0.0",
     "cors": "^2.8.5",
     "ipaddr.js": "^2.1.0",
-    "ix": "^5.0.0",
     "jose": "^4.15.1",
     "lodash": "^4.18.1",
     "lru-cache": "^10.2.2",
@@ -49,7 +49,8 @@
     "@types/async": "^3.2.24",
     "@types/lodash": "^4.17.5",
     "@types/negotiator": "^0.6.4",
-    "fastify": "^5.12.5",
-    "fastify-plugin": "^5.0.1"
+    "fastify": "^5.12.7",
+    "fastify-plugin": "^5.0.1",
+    "@powersync/service-core-tests": "workspace:"
   }
 }

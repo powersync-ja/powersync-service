@@ -4,6 +4,7 @@ import { mongo } from '@powersync/lib-service-mongodb';
 import { ErrorCode, Logger, ReplicationAbortedError, ServiceError } from '@powersync/lib-services-framework';
 import { storage, utils } from '@powersync/service-core';
 import { VersionedPowerSyncMongo } from './db.js';
+import type { ReplicationPipelineV3 } from './v3/ReplicationPipelineV3.js';
 
 const LOCK_DURATION_MS = 60 * 1000;
 
@@ -12,8 +13,21 @@ const LOCK_DURATION_MS = 60 * 1000;
  * processes that replication stream at a time.
  */
 export class MongoSyncRulesLock implements storage.ReplicationLock {
-  /** FIFO admission shared by this lease's writers; database fencing still enforces ownership. */
+  /**
+   * Serializes public operations and preparation reads. V1/v2 also hold it
+   * through publication; v3/v4 may publish on the lease pipeline's own session.
+   */
   readonly writerMutex = new utils.Mutex();
+  /** Initialized only for v3/v4; owned and joined by the lease. */
+  replicationPipeline?: ReplicationPipelineV3;
+  /**
+   * All writers use this causal session sequentially under writerMutex. Reusing
+   * it carries earlier writes into later majority reads. The v3/v4 pipeline
+   * also carries confirmed publication clocks from its separate session.
+   * Only lease teardown ends it; disposing one writer must not affect the rest.
+   * Lease acquisition and renewal use independent operations and never wait here.
+   */
+  readonly session: mongo.ClientSession;
 
   private readonly abort = new AbortController();
   readonly signal = this.abort.signal;
@@ -71,42 +85,64 @@ export class MongoSyncRulesLock implements storage.ReplicationLock {
   }
 
   constructor(
-    private db: VersionedPowerSyncMongo,
+    public readonly db: VersionedPowerSyncMongo,
     public sync_rules_id: number,
     public readonly lock_id: string,
     private logger: Logger
   ) {
+    this.session = db.client.startSession({ causalConsistency: true });
     this.refreshInterval = setInterval(async () => {
       try {
         await this.refresh();
       } catch (e) {
-        this.abort.abort(e);
+        // An in-flight refresh can finish after publication failed or teardown released the lock.
+        if (this.signal.aborted) {
+          return;
+        }
+        this.invalidate(e);
         this.logger.error('Failed to refresh lock', e);
-        clearInterval(this.refreshInterval);
       }
     }, 30_130);
   }
 
   async release(): Promise<void> {
-    this.abort.abort(new Error('Replication lock released'));
-    clearInterval(this.refreshInterval);
-    const result = await this.db.sync_rules.updateOne(
-      {
-        _id: this.sync_rules_id,
-        'lock.id': this.lock_id
-      },
-      {
-        $unset: { lock: 1 }
+    this.invalidate(new Error('Replication lock released'));
+    try {
+      const result = await this.db.sync_rules.updateOne(
+        {
+          _id: this.sync_rules_id,
+          'lock.id': this.lock_id
+        },
+        {
+          $unset: { lock: 1 }
+        }
+      );
+      if (result.modifiedCount == 0) {
+        // Log and ignore
+        this.logger.warn(`Replication lock ${this.sync_rules_id}/${this.lock_id} was no longer owned during cleanup`);
       }
-    );
-    if (result.modifiedCount == 0) {
-      // Log and ignore
-      this.logger.warn(`Lock already released: ${this.sync_rules_id}/${this.lock_id}`);
+    } finally {
+      // Let an active operation finish/abort before ending its session. Queued
+      // writers check the aborted lease after acquiring the mutex and do no I/O.
+      await this.writerMutex.exclusiveLock(async () => {
+        await this.replicationPipeline?.dispose();
+        await this.session.endSession();
+      });
     }
   }
 
   throwIfAborted(): void {
     this.signal.throwIfAborted();
+  }
+
+  /**
+   * Stop all local writers, including queued operations, when continuing this
+   * replication attempt would be unsafe. The job still releases the database
+   * lease during teardown; otherwise it expires after renewal stops.
+   */
+  invalidate(reason: unknown): void {
+    this.abort.abort(reason);
+    clearInterval(this.refreshInterval);
   }
 
   static ownerFilter(streamId: number, lock: MongoSyncRulesLock) {

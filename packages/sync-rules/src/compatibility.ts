@@ -1,3 +1,5 @@
+import type { RustAddon } from '@powersync/service-rust-types';
+
 export enum CompatibilityEdition {
   LEGACY = 1,
   SYNC_STREAMS = 2,
@@ -44,7 +46,7 @@ export class CompatibilityOption {
 
   static versionedBucketIds = new CompatibilityOption(
     'versioned_bucket_ids',
-    'Encode the version of sync rules in generated bucket ids, which avoids clients downloading data twice and improves client-side progress estimates.',
+    'Encode the version of the sync config in generated bucket ids, which avoids clients downloading data twice and improves client-side progress estimates.',
     CompatibilityEdition.SYNC_STREAMS
   );
 
@@ -92,8 +94,8 @@ export class CompatibilityContext {
   /**
    * The general compatibility level we're operating under.
    *
-   * This is {@link CompatibilityEdition.LEGACY} by default, but can be changed when defining sync rules to allow newer
-   * features.
+   * This is {@link CompatibilityEdition.LEGACY} by default, but can be changed when defining a sync config to allow
+   * newer features.
    */
   readonly edition: CompatibilityEdition;
 
@@ -124,6 +126,16 @@ export class CompatibilityContext {
     const serializedThis = this.serialize();
     const serializedOther = other.serialize();
     return JSON.stringify(serializedThis) == JSON.stringify(serializedOther);
+  }
+
+  toRust(addon: typeof RustAddon): RustAddon.RustCompatibilityOptions {
+    return addon.compatibilityOptions(
+      this.isEnabled(CompatibilityOption.timestampsIso8601),
+      this.isEnabled(CompatibilityOption.fixedJsonExtract),
+      this.isEnabled(CompatibilityOption.customTypes),
+      this.isEnabled(CompatibilityOption.fixedBooleanInJson),
+      this.maxTimeValuePrecision?.name
+    );
   }
 
   serialize(): SerializedCompatibilityContext {

@@ -5,6 +5,7 @@ import {
   EventDefinitionId,
   ParameterIndexId,
   ParameterIndexLookupCreator,
+  RustSourceTable,
   SourceTableRef
 } from '@powersync/service-sync-rules';
 import { bson } from '../index.js';
@@ -48,6 +49,7 @@ export interface SourceTableOptions {
    * Source-specific metadata. Null when no metadata has been recorded.
    */
   sourceMetadata?: JsonValue;
+  rustSourceTable?: RustSourceTable;
 }
 
 export interface TableSnapshotStatus {
@@ -128,10 +130,16 @@ export class SourceTable {
    */
   public snapshotStatus: TableSnapshotStatus | undefined = undefined;
 
+  /**
+   * If this table is intended to be processed by the Rust addon, prepared data and parameter sources for Rust.
+   */
+  public readonly rustSourceTable: RustSourceTable | undefined = undefined;
+
   public snapshotComplete: boolean;
 
   constructor(public readonly options: SourceTableOptions) {
     this.snapshotComplete = options.snapshotComplete;
+    this.rustSourceTable = options.rustSourceTable;
   }
 
   get id() {
@@ -220,7 +228,8 @@ export class SourceTable {
       parameterLookupSourceIds:
         this.parameterLookupSourceIds == null ? undefined : new Set(this.parameterLookupSourceIds),
       eventDefinitionIds: this.eventDefinitionIds == null ? undefined : new Set(this.eventDefinitionIds),
-      sourceMetadata: structuredClone(sourceMetadata)
+      sourceMetadata: structuredClone(sourceMetadata),
+      rustSourceTable: this.rustSourceTable
     });
     copy.syncData = this.syncData;
     copy.syncParameters = this.syncParameters;

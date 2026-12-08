@@ -1,6 +1,6 @@
 import * as lib_mongo from '@powersync/lib-service-mongodb';
 import { mongo } from '@powersync/lib-service-mongodb';
-import { ServiceAssertionError } from '@powersync/lib-services-framework';
+import { container, ErrorCode, ServiceAssertionError, ServiceError } from '@powersync/lib-services-framework';
 import {
   CheckpointChanges,
   CompactInitialReplicationOptions,
@@ -10,6 +10,7 @@ import {
   internalToExternalOpId,
   ParameterSetLimitExceededError,
   ProtocolOpId,
+  RustModule,
   SingleSyncConfigBucketDefinitionMapping,
   storage,
   utils
@@ -17,6 +18,7 @@ import {
 import { JSONBig } from '@powersync/service-jsonbig';
 import { ParameterLookupRows, ScopedParameterLookup, SqliteJsonRow } from '@powersync/service-sync-rules';
 import * as bson from 'bson';
+import { RustEvaluationPreference } from '../../../types/types.js';
 import { mapOpEntry, readSingleBatch, setSessionSnapshotTime } from '../../../utils/util.js';
 import { MongoBucketStorage } from '../../MongoBucketStorage.js';
 import { BucketDataDoc } from '../common/BucketDataDoc.js';
@@ -47,6 +49,7 @@ import { MongoBucketBatchV3 } from './MongoBucketBatchV3.js';
 import { MongoChecksumsV3 } from './MongoChecksumsV3.js';
 import { MongoCompactorV3 } from './MongoCompactorV3.js';
 import { MongoParameterCompactorV3 } from './MongoParameterCompactorV3.js';
+import { RustEvaluatorOptions } from './MongoRustEvaluator.js';
 import { MongoStoppedSyncConfigCleanup } from './MongoStoppedSyncConfigCleanup.js';
 import { MongoWriteCheckpointAPIV3 } from './MongoWriteCheckpointAPIV3.js';
 import { hydrateBucketDataDocuments } from './object-storage/BucketDataObjectStorage.js';
@@ -118,10 +121,30 @@ function extractRowsFromDocument(
   return rows;
 }
 
+/** Resolves the Rust addon from the service container if Rust evaluation is enabled. */
+function resolveRustEvaluatorOptions(preference: RustEvaluationPreference): RustEvaluatorOptions | null {
+  if (preference == 'disable') {
+    return null;
+  }
+
+  const addon = container.getOptional(RustModule.id);
+  const force = preference == 'force';
+  if (addon == null) {
+    if (force) {
+      throw new ServiceError(
+        ErrorCode.PSYNC_S1006,
+        `storage.rust_evaluation is set to '${preference}', but the Rust addon is not loaded.`
+      );
+    }
+
+    return null;
+  }
+  return { addon, force };
+}
+
 export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
   declare readonly db: VersionedPowerSyncMongoV3;
   declare readonly checksums: MongoChecksumsV3;
-
   constructor(
     factory: MongoBucketStorage,
     replicationStreamId: number,
@@ -246,6 +269,7 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
 
   protected async createWriterImpl(options: storage.CreateWriterOptions): Promise<storage.BucketStorageBatch> {
     const batchOptions = this.writerBatchOptions(options);
+    const rust = resolveRustEvaluatorOptions(this.rustEvaluation);
     const doc = await this.syncRulesCollection.findOne(
       { _id: this.replicationStreamId },
       { projection: { resume_lsn: 1 } }
@@ -256,7 +280,8 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
       // The stream-level replication position - per-config checkpoint LSNs are consistency
       // markers and do not affect where replication resumes.
       resumeFromLsn: doc?.resume_lsn ?? null,
-      syncConfigIds: this.syncConfigIds
+      syncConfigIds: this.syncConfigIds,
+      rust
     });
   }
 
@@ -560,37 +585,51 @@ export async function getParameterSetsV3(
       };
     };
 
-    const [firstLookup, ...remainingLookups] = lookups;
-    const firstQuery = firstLookup == null ? null : buildLookupPipeline(firstLookup, 0);
-    if (firstQuery == null) {
-      return [];
+    // Every lookup after the first adds a $unionWith stage, and MongoDB rejects
+    // pipelines with more than 1000 stages, so evaluate lookups in batches.
+    const MAX_LOOKUPS_PER_PIPELINE = 900;
+    const rows: { index: number; bucket_parameters: SqliteJsonRow }[] = [];
+
+    for (let start = 0; start < lookups.length; start += MAX_LOOKUPS_PER_PIPELINE) {
+      const remaining = limit + 1 - rows.length;
+      if (remaining <= 0) {
+        break;
+      }
+
+      const batch = lookups.slice(start, start + MAX_LOOKUPS_PER_PIPELINE);
+      const [firstLookup, ...remainingLookups] = batch;
+      const firstQuery = buildLookupPipeline(firstLookup, start);
+
+      const pipeline: mongo.Document[] = [
+        ...firstQuery.pipeline,
+        ...remainingLookups.map((lookup, indexInRemaining) => {
+          const query = buildLookupPipeline(lookup, start + indexInRemaining + 1);
+          return {
+            $unionWith: {
+              coll: query.collection.collectionName,
+              pipeline: query.pipeline
+            }
+          };
+        }),
+        { $unwind: '$bucket_parameters' },
+        { $limit: remaining }
+      ];
+
+      const batchRows = await firstQuery.collection
+        .aggregate<{ index: number; bucket_parameters: SqliteJsonRow }>(pipeline, {
+          session,
+          readConcern: 'snapshot',
+          maxTimeMS: lib_mongo.db.MONGO_OPERATION_TIMEOUT_MS
+        })
+        .toArray()
+        .catch((e) => {
+          throw lib_mongo.mapQueryError(e, 'while evaluating parameter queries');
+        });
+
+      for (const row of batchRows) {
+        rows.push(row);
+      }
     }
-
-    const pipeline: mongo.Document[] = [
-      ...firstQuery.pipeline,
-      ...remainingLookups.map((lookup, indexInRemaining) => {
-        const query = buildLookupPipeline(lookup, indexInRemaining + 1);
-        return {
-          $unionWith: {
-            coll: query.collection.collectionName,
-            pipeline: query.pipeline
-          }
-        };
-      }),
-      { $unwind: '$bucket_parameters' },
-      { $limit: limit + 1 }
-    ];
-
-    const rows = await firstQuery.collection
-      .aggregate<{ index: number; bucket_parameters: SqliteJsonRow }>(pipeline, {
-        session,
-        readConcern: 'snapshot',
-        maxTimeMS: lib_mongo.db.MONGO_OPERATION_TIMEOUT_MS
-      })
-      .toArray()
-      .catch((e) => {
-        throw lib_mongo.mapQueryError(e, 'while evaluating parameter queries');
-      });
 
     if (rows.length > limit) {
       throw new ParameterSetLimitExceededError(limit);

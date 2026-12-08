@@ -11,7 +11,13 @@
       "path": "./packages/rsocket-router"
     },
     {
+      "path": "./packages/rust-types"
+    },
+    {
       "path": "./packages/service-core"
+    },
+    {
+      "path": "./packages/service-core-benchmarks"
     },
     {
       "path": "./packages/service-client"

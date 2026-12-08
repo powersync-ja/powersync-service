@@ -28,13 +28,12 @@ import { HydratedSyncConfig, ParameterLookupRows, ScopedParameterLookup } from '
 import * as bson from 'bson';
 import { LRUCache } from 'lru-cache';
 import * as timers from 'timers/promises';
-import { DEFAULT_CLEAR_BATCH_THROTTLE_RATE } from '../../types/types.js';
+import { DEFAULT_CLEAR_BATCH_THROTTLE_RATE, RustEvaluationPreference } from '../../types/types.js';
 import { MongoBucketStorage } from '../MongoBucketStorage.js';
 import {
   MongoGetCheckpointChangesOptions,
   MongoSyncBucketStorageCheckpoint
 } from './common/MongoSyncBucketStorageCheckpoint.js';
-import { DEFAULT_INLINE_THRESHOLD_BYTES } from './common/PersistedBatch.js';
 import type { VersionedPowerSyncMongo } from './db.js';
 import { StorageConfig } from './models.js';
 import { MongoBucketBatchOptions } from './MongoBucketBatch.js';
@@ -46,6 +45,7 @@ import { MongoPersistedReplicationStream } from './MongoPersistedReplicationStre
 import { MongoSyncRulesLock } from './MongoSyncRulesLock.js';
 import { MongoCheckpointAPIOptions, MongoWriteCheckpointAPI } from './MongoWriteCheckpointAPI.js';
 import { ObjectStorage } from './v3/object-storage/ObjectStorage.js';
+import { DEFAULT_INLINE_THRESHOLD_BYTES } from './v3/PersistedBatchV3.js';
 
 export interface MongoSyncBucketStorageOptions {
   checksumOptions?: Omit<MongoChecksumOptions, 'storageConfig'>;
@@ -55,6 +55,7 @@ export interface MongoSyncBucketStorageOptions {
   storageConfig: StorageConfig;
   objectStorage?: ObjectStorage;
   inlineThresholdBytes?: number;
+  rustEvaluation?: RustEvaluationPreference;
 }
 
 /**
@@ -115,6 +116,8 @@ export abstract class MongoSyncBucketStorage
    */
   private readonly replicationLock: MongoSyncRulesLock | null;
 
+  protected readonly rustEvaluation: RustEvaluationPreference;
+
   constructor(
     public readonly factory: MongoBucketStorage,
     public readonly replicationStreamId: number,
@@ -125,6 +128,7 @@ export abstract class MongoSyncBucketStorage
   ) {
     super();
     this.replicationLock = replicationStream.current_lock;
+    this.rustEvaluation = options.rustEvaluation ?? 'disable';
     this.storageConfig = options.storageConfig;
     this.objectStorage = options.objectStorage;
     // Keep small chunks inline in MongoDB rather than offloading them to S3.
@@ -278,12 +282,12 @@ export abstract class MongoSyncBucketStorage
     const replicationLock = this.requireReplicationLock();
     return {
       logger: options.logger ?? this.logger,
-      db: this.db,
       parsedSyncConfig: this.getParsedSyncConfigSet(options),
       replicationStreamId: this.replicationStreamId,
       replicationStreamName: this.replicationStreamName,
       replicationLock,
       opIdAllocator: this.factory.getOpIdAllocator(this.replicationStream, replicationLock),
+      batchLimits: this.factory.replicationBatchLimits,
       storeCurrentData: options.storeCurrentData,
       skipExistingRows: options.skipExistingRows ?? false,
       markRecordUnavailable: options.markRecordUnavailable,
@@ -406,11 +410,18 @@ export abstract class MongoSyncBucketStorage
     this.factory.discardOpIdAllocator(this.replicationStreamId);
     await this.clearSyncRuleState();
 
-    await this.clearBucketData(signal);
-    await this.clearParameterIndexes(signal);
-    await this.clearSourceRecords(signal);
-    await this.clearBucketState(signal);
-    await this.clearSourceTables(signal);
+    // Only stopped-stream cleanup may remove shared collections. Clearing an
+    // active or processing stream for a snapshot must not change shared storage.
+    const droppedV1Collections =
+      this.replicationStream.state == storage.SyncRuleState.STOP &&
+      (await this.factory.dropUnusedV1StorageCollections(signal));
+    if (this.storageConfig.version >= storage.STORAGE_VERSION_3 || !droppedV1Collections) {
+      await this.clearBucketData(signal);
+      await this.clearParameterIndexes(signal);
+      await this.clearSourceRecords(signal);
+      await this.clearBucketState(signal);
+      await this.clearSourceTables(signal);
+    }
     await this.clearCustomCheckpointRequests(signal);
 
     this.#storageInitialized = false;
@@ -464,7 +475,7 @@ export abstract class MongoSyncBucketStorage
     }
 
     const stream = mergeAsyncIterables(
-      [this.checkpointChangesStream(signal), this.checkpointTimeoutStream(signal)],
+      [(signal) => this.checkpointChangesStream(signal), (signal) => this.checkpointTimeoutStream(signal)],
       signal
     );
 

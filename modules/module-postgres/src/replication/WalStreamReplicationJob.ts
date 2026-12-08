@@ -54,9 +54,7 @@ export class WalStreamReplicationJob extends replication.AbstractReplicationJob 
     } catch (e) {
       // Fatal exception
 
-      if (!this.isStopped) {
-        // Ignore aborted errors
-
+      if (this.shouldReportReplicationError(e)) {
         this.logger.error(`Replication error`, e);
         if (e.cause != null) {
           // Example:
@@ -125,7 +123,8 @@ export class WalStreamReplicationJob extends replication.AbstractReplicationJob 
         abort_signal: this.abortController.signal,
         storage: this.options.storage,
         metrics: this.options.metrics,
-        connections: connectionManager
+        connections: connectionManager,
+        slotFailover: this.connectionFactory.dbConnectionConfig.slot_failover
       });
       this.lastStream = stream;
       await stream.replicate();

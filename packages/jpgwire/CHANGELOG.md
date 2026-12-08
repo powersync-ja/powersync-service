@@ -1,5 +1,38 @@
 # @powersync/service-jpgwire
 
+## 0.21.28
+
+### Patch Changes
+
+- 41eef38: Bring pgwire within jpgwire and fix CancelRequest bug
+- Updated dependencies [9bebc41]
+  - @powersync/service-jsonbig@0.18.0
+  - @powersync/service-sync-rules@0.45.1
+
+## 0.21.27
+
+### Patch Changes
+
+- 574ddbd: Change license from FSL to Apache-2.0
+- Updated dependencies [7cf585d]
+- Updated dependencies [574ddbd]
+- Updated dependencies [070ef34]
+- Updated dependencies [d951049]
+- Updated dependencies [a8d5c22]
+  - @powersync/service-sync-rules@0.45.0
+  - @powersync/service-jsonbig@0.17.14
+
+## 0.21.26
+
+### Patch Changes
+
+- Updated dependencies [44ce423]
+- Updated dependencies [e703ca5]
+- Updated dependencies [324093e]
+- Updated dependencies [57ef2f4]
+- Updated dependencies [6700c71]
+  - @powersync/service-sync-rules@0.44.0
+
 ## 0.21.25
 
 ### Patch Changes

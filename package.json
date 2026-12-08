@@ -3,10 +3,12 @@
   "version": "0.0.0",
   "preview": true,
   "description": "PowerSync Service source-available monorepo",
-  "license": "FSL-1.1-ALv2",
+  "license": "Apache-2.0",
   "keywords": [],
   "author": "PowerSync",
   "scripts": {
+    "benchmark:test": "pnpm --filter @powersync/service-core-benchmarks benchmark:test",
+    "benchmark:report": "pnpm --filter @powersync/service-core-benchmarks benchmark:report",
     "check-updates": "ncu -u --deep",
     "validate:tsconfig-references": "node scripts/validate-tsconfig-references.mts",
     "format": "prettier --write .",
@@ -22,6 +24,9 @@
     "clean:modules": "rm -rf node_modules && pnpm -r exec rm -rf node_modules",
     "clean": "pnpm run -r clean",
     "release": "pnpm build:production && pnpm changeset publish",
+    "version-packages": "changeset version && pnpm rust:cargo-version",
+    "rust:build-addon": "node scripts/build-rust-addon.mts",
+    "rust:cargo-version": "node scripts/sync-cargo-version.mts",
     "test:core": "pnpm run -r --filter \"!./modules/*\" test",
     "configure-hooks": "husky"
   },
