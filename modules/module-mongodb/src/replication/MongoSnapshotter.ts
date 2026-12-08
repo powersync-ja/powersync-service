@@ -29,6 +29,7 @@ import { openMongoReplicationStream } from './MongoReplicationStream.js';
 import type { MongoReplicationStreamBatch } from './MongoReplicationStreamTypes.js';
 import { encodeSnapshotResumeKey, resolveSnapshotResumeState } from './MongoSnapshotPartitionResume.js';
 import { ChunkedSnapshotQuery } from './MongoSnapshotQuery.js';
+import { getMongoSourceBatchSize } from './MongoSourceBatchSize.js';
 import { ChangeStreamBatch } from './RawChangeStream.js';
 import { CHECKPOINTS_COLLECTION, detectDocumentDb } from './replication-utils.js';
 import { DirectSourceRowConverter, SourceRowConverter } from './SourceRowConverter.js';
@@ -82,7 +83,7 @@ export class MongoSnapshotter {
   private readonly sourceRowConverter: SourceRowConverter;
   private readonly queryProvider: MongoReplicationQueryProvider;
   private readonly maxAwaitTimeMS: number;
-  private readonly snapshotChunkLength: number;
+  private readonly sourceBatchSize: number;
   private readonly snapshotProgressIntervalMs: number;
   private readonly abortSignal: AbortSignal;
   private readonly logger: Logger;
@@ -107,7 +108,7 @@ export class MongoSnapshotter {
     this.client = options.connections.client;
     this.defaultDb = options.connections.db;
     this.maxAwaitTimeMS = options.maxAwaitTimeMS ?? 10_000;
-    this.snapshotChunkLength = options.snapshotChunkLength ?? 6_000;
+    this.sourceBatchSize = getMongoSourceBatchSize(options.storage, options.snapshotChunkLength);
     this.snapshotProgressIntervalMs = options.snapshotProgressIntervalMs ?? 10_000;
     this.abortSignal = options.abortSignal;
     this.logger = options.logger ?? options.storage.logger;
@@ -626,7 +627,7 @@ export class MongoSnapshotter {
         await using query = new ChunkedSnapshotQuery({
           collection,
           key,
-          batchSize: this.snapshotChunkLength,
+          batchSize: this.sourceBatchSize,
           filter: partition.filter,
           upperKey: upperBound.kind === 'found' ? upperBound.key : undefined
         });
@@ -956,7 +957,7 @@ export class MongoSnapshotter {
       position: options.lsn ? this.checkpointImplementation.parseResumePosition(options.lsn) : null,
       onBatch: options.onBatch,
       options: {
-        batchSize: options.batchSize ?? this.snapshotChunkLength,
+        batchSize: options.batchSize ?? this.sourceBatchSize,
         maxAwaitTimeMS: options.maxAwaitTimeMS ?? this.maxAwaitTimeMS,
         maxTimeMS: this.changeStreamTimeout,
         signal: options.signal,

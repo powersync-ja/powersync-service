@@ -21,7 +21,7 @@ The source connector is responsible for closing each writer cleanly so pending w
 ## MongoDB Replication Batch Sizes
 
 MongoDB storage uses one profile to coordinate input buffering, transaction splitting,
-and v3/v4 pipeline backpressure. Configure it in the service config:
+v3/v4 pipeline backpressure, and MongoDB source fetch targets. Configure it in the service config:
 
 ```yaml
 storage:
@@ -50,6 +50,26 @@ slots; it excludes source buffers and raw writer input. All profiles keep two
 pipeline slots and the same current-row lookup partitioning, payload chunk sizes,
 and object-storage request concurrency. The profile applies per replication
 stream, so total memory also depends on active streams and writers.
+
+MongoDB sources request twice the storage input row-count target per fetch:
+
+| Profile  | Source row limit |
+| -------- | ---------------: |
+| `small`  |            8,000 |
+| `medium` |           16,000 |
+| `large`  |           32,000 |
+
+This applies to snapshot range queries and change stream `getMore` requests.
+The change stream's initial aggregate still requests one event, and timeout
+retries retain their reduced-count ramp-up. There is no source byte target or
+adaptation based on observed document sizes; actual response sizes depend on
+the source and its own limits.
+
+Source batches are independent of storage flush and checkpoint boundaries. Each
+reader prefetches one batch, so current and prefetched raw responses consume
+memory in addition to the storage pipeline's accounted-work target. Source
+connectors backed by storage without an input row-count hint retain the historical
+6,000-row default. Explicit test/benchmark row overrides keep their fixed counts.
 
 ## MongoDB V3/V4 Publication Pipeline
 

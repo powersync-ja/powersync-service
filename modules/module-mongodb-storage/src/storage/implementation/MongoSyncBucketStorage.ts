@@ -118,6 +118,10 @@ export abstract class MongoSyncBucketStorage
 
   protected readonly rustEvaluation: RustEvaluationPreference;
 
+  get replicationInputBatchSize(): number {
+    return this.factory.replicationBatchLimits.maxInputBatchCount;
+  }
+
   constructor(
     public readonly factory: MongoBucketStorage,
     public readonly replicationStreamId: number,
