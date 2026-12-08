@@ -84,6 +84,7 @@ export const ValidateResponse = SyncRulesStatus;
 export type ValidateResponse = t.Encoded<typeof ValidateResponse>;
 
 export const ValidateTokenRequest = t.object({
+  /** The client JWT, without a Bearer or Token prefix */
   token: t.string
 });
 export type ValidateTokenRequest = t.Encoded<typeof ValidateTokenRequest>;

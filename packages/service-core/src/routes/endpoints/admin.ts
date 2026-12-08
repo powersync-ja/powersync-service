@@ -304,11 +304,14 @@ export const validateToken = routeDefinition({
   authorize: authApi,
   validator: schema.createTsCodecValidator(internal_routes.ValidateTokenRequest, { allowAdditional: true }),
   handler: async (payload) => {
-    const { context, tokenError } = await generateContext(payload.context.service_context, payload.params.token);
-    if (context != null) {
+    const { context: tokenContext, tokenError } = await generateContext(
+      payload.context.service_context,
+      payload.params.token
+    );
+    if (tokenContext != null) {
       return internal_routes.ValidateTokenResponse.encode({
         valid: true,
-        user_id: context.token_payload.userIdString
+        user_id: tokenContext.token_payload.userIdString
       });
     }
 

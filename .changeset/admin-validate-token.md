@@ -4,4 +4,4 @@
 '@powersync/service-client': patch
 ---
 
-Add an admin API route that checks if a client token works, and returns the reason when it doesn't.
+Add `/api/admin/v1/validate-token` endpoint, which checks a client token and returns why it's rejected.

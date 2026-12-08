@@ -192,6 +192,7 @@ export class InstanceClient<C extends sdk.NetworkClient = sdk.NetworkClient> ext
    * //     configuration_details: 'Known keys: <kid: dev-key, kty: oct, alg: HS256>'
    * //   }
    * // }
+   * // or { valid: true, user_id: 'user-1' }
    * ```
    */
   validateToken = this.createEndpoint<internal_routes.ValidateTokenRequest, internal_routes.ValidateTokenResponse>({
