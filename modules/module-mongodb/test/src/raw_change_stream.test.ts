@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { describe, expect, test } from 'vitest';
 
 import { ChangeStreamBatch, namespaceCollection, rawChangeStream } from '@module/replication/RawChangeStream.js';
@@ -101,6 +102,107 @@ describe('internal mongodb utils', () => {
     }
   );
 
+  test.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)(
+    'prefetches a real source batch without advancing the consumer',
+    async () => {
+      const { db, client } = await connectMongoData({ monitorCommands: true });
+      await using _ = { [Symbol.asyncDispose]: () => client.close() };
+      await clearTestDb(db);
+      const collection = await db.createCollection('test_data');
+      const started = Promise.withResolvers<void>();
+      const completed = Promise.withResolvers<void>();
+      let fetches = 0;
+      client.on('commandStarted', (event) => {
+        if (event.commandName == 'getMore') {
+          fetches++;
+          started.resolve();
+        }
+      });
+      client.on('commandSucceeded', (event) => {
+        if (event.commandName == 'getMore') {
+          completed.resolve();
+        }
+      });
+      const stream = rawChangeStream(db, [{ $changeStream: {} }], {
+        batchSize: 2,
+        maxAwaitTimeMS: 60_000,
+        maxTimeMS: 1_000
+      });
+      await using streamDisposer = {
+        async [Symbol.asyncDispose]() {
+          await stream.return();
+        }
+      };
+      const first = await stream.next();
+      expect(first.value?.events).toHaveLength(0);
+      await started.promise;
+      await collection.insertOne({ test: 1 });
+      await completed.promise;
+      await setImmediate();
+      // No next() call was made while the source read completed. Read-ahead
+      // stops here even though more data could be fetched.
+      expect(fetches).toBe(1);
+      const second = await stream.next();
+      expect(second.value?.events.map((event) => bson.deserialize(event).fullDocument)).toMatchObject([{ test: 1 }]);
+      expect(second.value?.resumeToken).not.toEqual(first.value?.resumeToken);
+    }
+  );
+
+  test.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB).each(['return', 'throw', 'abort'] as const)(
+    'interrupts a prefetched long poll on %s',
+    async (how) => {
+      const { db, client } = await connectMongoData({ monitorCommands: true, socketTimeoutMS: 65_000 });
+      await using _ = { [Symbol.asyncDispose]: () => client.close() };
+      await clearTestDb(db);
+      const started = Promise.withResolvers<void>();
+      const controller = new AbortController();
+      let killed = false;
+      let fetchFinished = false;
+      client.on('commandStarted', (event) => {
+        if (event.commandName == 'getMore') {
+          started.resolve();
+        } else if (event.commandName == 'killCursors') {
+          killed = true;
+        }
+      });
+      client.on('commandFailed', (event) => {
+        if (event.commandName == 'getMore') {
+          fetchFinished = true;
+        }
+      });
+      client.on('commandSucceeded', (event) => {
+        if (event.commandName == 'getMore') {
+          fetchFinished = true;
+        }
+      });
+      const stream = rawChangeStream(db, [{ $changeStream: {} }], {
+        batchSize: 2,
+        maxAwaitTimeMS: 60_000,
+        maxTimeMS: 1_000,
+        signal: controller.signal
+      });
+      await using streamDisposer = {
+        async [Symbol.asyncDispose]() {
+          await stream.return();
+        }
+      };
+      await stream.next();
+      await started.promise;
+      const error = new Error('consumer stopped');
+      if (how == 'return') {
+        await stream.return();
+      } else if (how == 'throw') {
+        await expect(stream.throw(error)).rejects.toBe(error);
+      } else {
+        controller.abort(error);
+        await expect(stream.next()).rejects.toBe(error);
+      }
+      expect(killed).toBe(true);
+      expect(fetchFinished).toBe(true);
+    },
+    3_000
+  );
+
   // This test uses configureFailPoint to inject a getMore timeout. Azure
   // DocumentDB does not support configureFailPoint.
   test.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)(
@@ -138,8 +240,7 @@ describe('internal mongodb utils', () => {
         }
       );
 
-      await stream.next();
-
+      // Configure before opening: the first getMore is prefetched immediately.
       await failCommand.configure({
         mode: { times: 1 },
         data: {
@@ -147,6 +248,8 @@ describe('internal mongodb utils', () => {
           errorCode: 50 // MaxTimeMSExpired
         }
       });
+
+      await stream.next();
 
       for (let i = 1; i <= 8; i++) {
         await collection.insertOne({ test: i });
