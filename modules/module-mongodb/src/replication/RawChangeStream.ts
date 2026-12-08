@@ -150,6 +150,9 @@ async function* rawChangeStreamInner(
    */
   let nsCollection: string | null = null;
   let pendingBatch: Promise<ChangeStreamBatch> | null = null;
+  // Prefetch overlaps foreground processing, so its spans must use a separate stack.
+  const fetchTracer =
+    options.tracer == null ? undefined : new PerformanceTracer<'changestream'>('MongoDB source fetch');
 
   const collection = options.collection ?? 1;
   let abortPromise: Promise<any> | null = null;
@@ -217,7 +220,7 @@ async function* rawChangeStreamInner(
     const getMore = async (): Promise<ChangeStreamBatch> => {
       options.signal?.throwIfAborted();
 
-      using commandSpan = options.tracer?.span('changestream', 'getmore');
+      using commandSpan = fetchTracer?.span('changestream', 'getmore');
       const getMoreCommand: mongo.Document = {
         getMore: cursorId,
         collection: nsCollection,
@@ -272,6 +275,8 @@ async function* rawChangeStreamInner(
       if (pendingBatch == null) {
         throw new ReplicationAssertionError(`Change stream ended unexpectedly`);
       }
+      // Foreground stats count only the wait that prefetch could not hide.
+      using waitSpan = options.tracer?.span('changestream', 'wait_for_batch');
       batch = await pendingBatch;
       pendingBatch = null;
     }
