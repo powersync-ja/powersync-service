@@ -1,4 +1,7 @@
-import { DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER } from '@module/replication/MongoReplicationQueryProvider.js';
+import {
+  DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER,
+  singleSnapshotPartition
+} from '@module/replication/MongoReplicationQueryProvider.js';
 import { mongo } from '@powersync/lib-service-mongodb';
 import { describe, expect, test, vi } from 'vitest';
 import { openChangeStreamTestContext } from './change_stream_test_setup.js';
@@ -14,19 +17,21 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('MongoDB snapshot quer
     ])('pages snapshots: %j', async ({ filtered, retryUnknown }) => {
       // Run the same snapshot with and without a provider predicate. The filtered case selects even
       // ids between 2 and 12 whose label is exactly 'live'; null must preserve the full snapshot.
-      const getSnapshotFilter = vi.fn(() =>
-        filtered
-          ? {
-              $expr: {
-                $and: [
-                  { $gt: ['$_id', 2] },
-                  { $lt: ['$_id', 12] },
-                  { $eq: [{ $mod: ['$_id', 2] }, 0] },
-                  { $eq: ['$label', 'live'] }
-                ]
+      const getSnapshotPartitions = vi.fn(async () =>
+        singleSnapshotPartition(
+          filtered
+            ? {
+                $expr: {
+                  $and: [
+                    { $gt: ['$_id', 2] },
+                    { $lt: ['$_id', 12] },
+                    { $eq: [{ $mod: ['$_id', 2] }, 0] },
+                    { $eq: ['$label', 'live'] }
+                  ]
+                }
               }
-            }
-          : null
+            : null
+        )
       );
       await using context = await openChangeStreamTestContext(factory, {
         storageVersion,
@@ -38,7 +43,7 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('MongoDB snapshot quer
             expect(connectionTag).toBe(context.connectionTag);
             expect(defaultSchema).toBe(context.db.databaseName);
             expect(syncConfig.sourceTableConfig).toEqual({});
-            return { ...DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER, getSnapshotFilter };
+            return { ...DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER, getSnapshotPartitions };
           }
         }
       });
@@ -82,8 +87,10 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('MongoDB snapshot quer
       expect(rows.map((op) => op.object_id).sort()).toEqual(
         (filtered ? [4, 8, 10] : Array.from({ length: 14 }, (_, i) => i + 1)).map(String).sort()
       );
-      expect(getSnapshotFilter).toHaveBeenCalledWith(
-        expect.objectContaining({ schema: context.db.databaseName, name: 'documents' })
+      expect(getSnapshotPartitions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          table: expect.objectContaining({ schema: context.db.databaseName, name: 'documents' })
+        })
       );
     });
 
@@ -94,11 +101,17 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('MongoDB snapshot quer
         throw new Error('unsupported test source');
       });
       const openChangeStream = vi.fn(DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER.openChangeStream);
-      const getSnapshotFilter = vi.fn(DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER.getSnapshotFilter);
+      const getSnapshotPartitions = vi.fn(DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER.getSnapshotPartitions);
+      const estimateSnapshotCount = vi.fn(DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER.estimateSnapshotCount);
       await using context = await openChangeStreamTestContext(factory, {
         storageVersion,
         streamOptions: {
-          createReplicationQueryProvider: () => ({ validateSource, openChangeStream, getSnapshotFilter })
+          createReplicationQueryProvider: () => ({
+            validateSource,
+            openChangeStream,
+            getSnapshotPartitions,
+            estimateSnapshotCount
+          })
         }
       });
       await context.updateSyncRules(/* yaml */ `
@@ -114,9 +127,10 @@ describe.skipIf(DATABASE_TYPE == DatabaseType.DOCUMENTDB)('MongoDB snapshot quer
         connectionManager: context.connectionManager,
         isDocumentDb: false
       });
-      // Spies delegate to the real default hooks if invoked, but validation should prevent either call.
+      // Spies delegate to the real default hooks if invoked, but validation should prevent every call.
       expect(openChangeStream).not.toHaveBeenCalled();
-      expect(getSnapshotFilter).not.toHaveBeenCalled();
+      expect(getSnapshotPartitions).not.toHaveBeenCalled();
+      expect(estimateSnapshotCount).not.toHaveBeenCalled();
     });
   });
 });

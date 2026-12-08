@@ -1,5 +1,11 @@
 # @powersync/service-module-convex
 
+## 0.4.13
+
+### Patch Changes
+
+- @powersync/service-core@1.31.1
+
 ## 0.4.12
 
 ### Patch Changes

@@ -1,6 +1,8 @@
 import { mongo } from '@powersync/lib-service-mongodb';
+import { Logger, ReplicationAssertionError } from '@powersync/lib-services-framework';
 import { SourceTable } from '@powersync/service-core';
 import { HydratedSyncConfig } from '@powersync/service-sync-rules';
+import { estimateDefaultSnapshotCount } from './estimateFilteredSnapshotCount.js';
 import { MongoManager } from './MongoManager.js';
 import type { MongoReplicationStreamBatch, MongoReplicationStreamContext } from './MongoReplicationStreamTypes.js';
 
@@ -20,6 +22,56 @@ export interface MongoReplicationQueryProviderContext {
    * MongoDB database used to resolve table references without an explicit schema.
    */
   defaultSchema: string;
+}
+
+/**
+ * One part of a table snapshot. The snapshot pages each partition in `_id` order, one partition after another.
+ */
+export interface MongoSnapshotPartition {
+  /**
+   * Stable identifier recorded in snapshot resume keys. The snapshotter treats it as opaque, but it must be unique
+   * within the plan, must not contain NUL characters and must not be `__proto__`, since resume keys store it as a
+   * BSON field name.
+   */
+  id: string;
+  /**
+   * Find predicate selecting this partition's documents, or null to snapshot the whole collection.
+   * Filtered partitions use simple collation, combined with the `_id` continuation predicate.
+   */
+  filter: mongo.Filter<mongo.Document> | null;
+}
+
+/**
+ * How a table snapshot is split into partitions.
+ *
+ * Together the partitions must match exactly the documents that streaming treats as selected. They should not
+ * overlap: overlapping partitions stay correct, because the snapshot writer skips rows it already wrote, but read the
+ * same documents more than once. The same sync config and source indexes must produce the same partitions, in the
+ * same order and with the same IDs, while a table's snapshot is in progress.
+ */
+export interface MongoSnapshotPartitionPlan {
+  /**
+   * Identifies the partitioning, so a resumed snapshot can detect a different plan and restart the table.
+   */
+  fingerprint: string;
+  partitions: MongoSnapshotPartition[];
+}
+
+/**
+ * What a provider receives to estimate a table snapshot's size.
+ */
+export interface MongoSnapshotCountOptions {
+  table: SourceTable;
+  collection: mongo.Collection;
+  /**
+   * The plan the snapshot uses, as returned by `getSnapshotPartitions`.
+   */
+  plan: MongoSnapshotPartitionPlan;
+  /**
+   * Replication cancellation.
+   */
+  signal: AbortSignal;
+  logger: Logger;
 }
 
 /**
@@ -46,13 +98,24 @@ export interface MongoReplicationQueryProvider {
   openChangeStream(context: MongoReplicationStreamContext): AsyncIterableIterator<MongoReplicationStreamBatch>;
 
   /**
-   * Returns an additional MongoDB find predicate for a physical source table.
-   * Return null to snapshot without an additional filter. Snapshot selection must agree with the
+   * Returns the partitions to snapshot for a physical source table. Return a single partition, for example with
+   * {@link singleSnapshotPartition}, for one filtered or unfiltered query. Snapshot selection must agree with the
    * provider's streaming rules so both paths replicate the same set of documents.
-   * Expressions can be supplied as { $expr: ... }. The snapshot query combines the filter with its
-   * _id continuation predicate and uses simple collation whenever a filter is supplied.
+   * Expressions can be supplied as { $expr: ... }. The collection handle allows checks such as listing indexes.
    */
-  getSnapshotFilter(table: SourceTable): mongo.Filter<mongo.Document> | null;
+  getSnapshotPartitions(options: {
+    table: SourceTable;
+    collection: mongo.Collection;
+  }): Promise<MongoSnapshotPartitionPlan>;
+
+  /**
+   * Estimates how many documents a table's snapshot will copy, for progress reporting, or returns -1 when unknown.
+   * It receives the plan the snapshot uses, so a provider that split the table can count it the way its partitions
+   * relate, for example once across all of them. {@link estimateDefaultSnapshotCount} gives the default behaviour, a
+   * sum over the partitions, and {@link estimateFilteredSnapshotCount} counts one filter with a bounded sample
+   * fallback. Implementations should stop on `signal`.
+   */
+  estimateSnapshotCount(options: MongoSnapshotCountOptions): Promise<number>;
 }
 
 /**
@@ -66,9 +129,39 @@ export type MongoReplicationQueryProviderFactory = (
  * Uses the standard MongoDB reader and snapshot selection without additional filtering or event translation.
  */
 export const DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER: MongoReplicationQueryProvider = {
-  getSnapshotFilter: () => null,
+  getSnapshotPartitions: async () => singleSnapshotPartition(null),
+  estimateSnapshotCount: estimateDefaultSnapshotCount,
   openChangeStream: ({ open }) => open({})
 };
+
+/**
+ * A plan that snapshots the table with one query, optionally filtered.
+ */
+export function singleSnapshotPartition(filter: mongo.Filter<mongo.Document> | null): MongoSnapshotPartitionPlan {
+  return { fingerprint: 'single', partitions: [{ id: 'all', filter }] };
+}
+
+/**
+ * Checks the parts of a plan's contract that the snapshotter relies on: at least one partition, and unique partition
+ * IDs that resume keys can store as BSON field names.
+ */
+export function assertSnapshotPartitionPlan(plan: MongoSnapshotPartitionPlan): void {
+  if (plan.partitions.length == 0) {
+    throw new ReplicationAssertionError(
+      `Snapshot partition plan ${JSON.stringify(plan.fingerprint)} has no partitions`
+    );
+  }
+  const ids = new Set<string>();
+  for (const { id } of plan.partitions) {
+    // Assigning `__proto__` on a plain object sets its prototype instead of a key, so the resume key would drop it.
+    if (id.includes('\0') || id == '__proto__' || ids.has(id)) {
+      throw new ReplicationAssertionError(
+        `Snapshot partition plan ${JSON.stringify(plan.fingerprint)} has a duplicate or invalid partition ID: ${JSON.stringify(id)}`
+      );
+    }
+    ids.add(id);
+  }
+}
 
 /**
  * Places provider stages after namespace selection and before optional large-event splitting.

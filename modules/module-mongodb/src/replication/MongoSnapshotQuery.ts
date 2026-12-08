@@ -17,6 +17,11 @@ export class ChunkedSnapshotQuery implements AsyncDisposable {
   private batchSize: number;
   private readonly filter: mongo.Filter<mongo.Document> | null;
   private readonly upperKey: unknown;
+  /**
+   * Serialized `{ _id: upperKey }`. Reading a document with this key means the bounded range is complete.
+   */
+  private readonly upperKeyBuffer: Buffer | null;
+  private finished = false;
 
   public constructor(options: {
     collection: mongo.Collection;
@@ -31,11 +36,16 @@ export class ChunkedSnapshotQuery implements AsyncDisposable {
     this.batchSize = options.batchSize;
     this.filter = options.filter ?? null;
     this.upperKey = options.upperKey;
+    this.upperKeyBuffer =
+      options.upperKey === undefined ? null : Buffer.from(bson.serialize({ _id: options.upperKey }));
   }
 
   async nextChunk(): Promise<
     { docs: Buffer[]; lastKey: Uint8Array; bytes: number } | { docs: []; lastKey: null; bytes: 0 }
   > {
+    if (this.finished) {
+      return { docs: [], lastKey: null, bytes: 0 };
+    }
     let cursor = this.lastCursor;
     let newCursor = false;
     if (cursor == null || cursor.closed) {
@@ -94,6 +104,11 @@ export class ChunkedSnapshotQuery implements AsyncDisposable {
     const lastDoc = docBatch[docBatch.length - 1];
     const { id: lastKey, idBuffer } = parseDocumentId(lastDoc);
     this.lastKey = lastKey;
+    // The upper bound is the last matching document, so reaching it saves a final query that would return nothing.
+    // If its re-serialized type differs from the source bytes, the final query still ends the range.
+    if (this.upperKeyBuffer?.equals(idBuffer)) {
+      this.finished = true;
+    }
     return { docs: docBatch, lastKey: idBuffer, bytes };
   }
 
