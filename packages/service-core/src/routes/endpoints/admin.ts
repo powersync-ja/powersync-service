@@ -1,7 +1,7 @@
 import * as sqlite from 'node:sqlite';
 import { assertAcceptedSyncConfig, assertConfiguredSyncConfigValid } from '../../system/SyncConfigEngine.js';
 
-import { ErrorCode, errors, router, schema } from '@powersync/lib-services-framework';
+import { AuthorizationError, ErrorCode, errors, router, schema } from '@powersync/lib-services-framework';
 import {
   HydratedSyncConfig,
   nodeSqlite,
@@ -320,10 +320,21 @@ export const validateToken = routeDefinition({
       error: {
         code: tokenError.errorData.code,
         description: tokenError.errorData.description,
-        configuration_details: tokenError.configurationDetails
+        configuration_details: tokenError.configurationDetails,
+        cause: describeCause(tokenError)
       }
     });
   }
 });
+
+/** The underlying error's message and code, such as ECONNREFUSED for a JWKS request. Left out if it repeats the description. */
+function describeCause(error: AuthorizationError): string | undefined {
+  const cause = error.cause as { message?: unknown; code?: unknown } | undefined;
+  if (typeof cause?.message != 'string' || cause.message == error.errorData.description) {
+    return undefined;
+  }
+  const message = cause.message.trim();
+  return typeof cause.code == 'string' ? `${message} (${cause.code})` : message;
+}
 
 export const ADMIN_ROUTES = [executeSql, diagnostics, getSchema, reprocess, validate, validateToken];

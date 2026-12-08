@@ -99,7 +99,9 @@ export const ValidateTokenResponse = t.object({
       code: t.string,
       description: t.string,
       /** The auth config the token was checked against, such as the known keys */
-      configuration_details: t.string.optional()
+      configuration_details: t.string.optional(),
+      /** The underlying error, such as why the JWKS request failed */
+      cause: t.string.optional()
     })
     .optional()
 });

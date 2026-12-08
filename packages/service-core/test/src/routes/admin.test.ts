@@ -2,12 +2,13 @@ import {
   BasicRouterRequest,
   Context,
   JwtPayload,
+  KeyCollector,
   KeyStore,
   ParsedSyncConfigSet,
   StaticKeyCollector,
   storage
 } from '@/index.js';
-import { ErrorCode, logger } from '@powersync/lib-services-framework';
+import { AuthorizationError, ErrorCode, logger } from '@powersync/lib-services-framework';
 import { PrecompiledSyncConfig, parseSyncConfig } from '@powersync/service-sync-rules';
 import * as jose from 'jose';
 import { describe, expect, it, vi } from 'vitest';
@@ -464,10 +465,10 @@ streams:
       k: Buffer.from('mysecret1', 'utf-8').toString('base64url')
     };
 
-    async function validateTokenWithKid(kid: string) {
+    async function validateTokenWithKid(kid: string, collector?: KeyCollector) {
       const context = makeContext();
       Object.assign(context.service_context.configuration, {
-        client_keystore: new KeyStore(await StaticKeyCollector.importKeys([key])),
+        client_keystore: new KeyStore(collector ?? (await StaticKeyCollector.importKeys([key]))),
         jwt_audiences: ['tests'],
         token_max_expiration: '1d'
       });
@@ -490,6 +491,15 @@ streams:
         valid: false,
         error: { code: ErrorCode.PSYNC_S2101, configuration_details: expect.stringContaining('kid: k1') }
       });
+    });
+
+    it('returns why the JWKS request failed', async () => {
+      const jwksError = new AuthorizationError(ErrorCode.PSYNC_S2204, 'JWKS request failed', {
+        cause: { message: 'request to https://example.com/jwks failed', code: 'ECONNREFUSED' }
+      });
+      const result = await validateTokenWithKid('k1', { getKeys: async () => ({ keys: [], errors: [jwksError] }) });
+
+      expect(result).toMatchObject({ error: { cause: 'request to https://example.com/jwks failed (ECONNREFUSED)' } });
     });
   });
 });
