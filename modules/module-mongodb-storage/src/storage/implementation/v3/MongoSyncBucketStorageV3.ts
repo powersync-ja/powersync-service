@@ -210,7 +210,8 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
         },
         {
           name: 'lookup_op_id'
-        }
+        },
+        {}
       );
     }
   }

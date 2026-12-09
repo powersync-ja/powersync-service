@@ -262,7 +262,7 @@ export async function clearCollectionInIdRanges<T extends mongo.Document>(
     logger,
     label,
     async (batchSize) => {
-      const queryOptions: mongo.FindOptions<T> = {
+      const queryOptions: mongo.FindOptions = {
         maxTimeMS: lib_mongo.db.MONGO_CLEAR_OPERATION_TIMEOUT_MS,
         projection: { _id: 1 }
       };

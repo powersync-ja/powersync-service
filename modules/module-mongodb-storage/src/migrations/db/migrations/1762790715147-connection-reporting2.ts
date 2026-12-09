@@ -17,26 +17,30 @@ export const up: migrations.PowerSyncMigrationFunction = async (context) => {
         jwt_exp: 1,
         disconnected_at: 1
       },
-      { name: 'connection_list_index' }
+      { name: 'connection_list_index' },
+      {}
     );
 
     await db.connection_report_events.createIndex(
       {
         user_id: 1
       },
-      { name: 'connection_user_id_index' }
+      { name: 'connection_user_id_index' },
+      {}
     );
     await db.connection_report_events.createIndex(
       {
         client_id: 1
       },
-      { name: 'connection_client_id_index' }
+      { name: 'connection_client_id_index' },
+      {}
     );
     await db.connection_report_events.createIndex(
       {
         sdk: 1
       },
-      { name: 'connection_index' }
+      { name: 'connection_index' },
+      {}
     );
   } finally {
     await db.client.close();

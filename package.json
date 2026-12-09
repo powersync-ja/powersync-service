@@ -37,7 +37,7 @@
     "@vitest/coverage-v8": "catalog:",
     "@vitest/ui": "catalog:",
     "async": "^3.2.4",
-    "bson": "^6.10.4",
+    "bson": "catalog:",
     "concurrently": "^9.2.1",
     "fast-glob": "^3.3.3",
     "husky": "^9.1.7",

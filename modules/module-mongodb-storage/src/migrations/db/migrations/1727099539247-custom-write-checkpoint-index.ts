@@ -16,7 +16,8 @@ export const up: migrations.PowerSyncMigrationFunction = async (context) => {
         user_id: 1,
         sync_rules_id: 1
       },
-      { name: INDEX_NAME, unique: true }
+      { name: INDEX_NAME, unique: true },
+      {}
     );
   } finally {
     await db.client.close();
