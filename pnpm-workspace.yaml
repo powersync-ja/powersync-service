@@ -33,3 +33,6 @@ overrides:
   '@azure/identity>@azure/msal-node': '7.1.2'
   # Override to resolve minor security issues
   'fast-uri@3.1.8': '3.1.9'
+
+patchedDependencies:
+  mongodb@7.10.0: patches/mongodb@7.10.0.patch
