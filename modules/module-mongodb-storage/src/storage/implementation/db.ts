@@ -188,7 +188,7 @@ export class PowerSyncMongo {
         if (!lib_mongo.isMongoServerError(error) || error.codeName !== 'NamespaceExists') throw error;
       });
     }
-    await this.bucket_parameters.createIndex({ 'key.g': 1, lookup: 1, _id: 1 }, { name: 'lookup1' });
+    await this.bucket_parameters.createIndex({ 'key.g': 1, lookup: 1, _id: 1 }, { name: 'lookup1' }, {});
     await this.createBucketStateIndex();
     await this.createBucketStateIndex2();
   }
@@ -308,7 +308,8 @@ export class PowerSyncMongo {
         '_id.g': 1,
         last_op: 1
       },
-      { name: 'bucket_updates', unique: true }
+      { name: 'bucket_updates', unique: true },
+      {}
     );
   }
   /**
@@ -321,7 +322,8 @@ export class PowerSyncMongo {
         '_id.g': 1,
         'estimate_since_compact.count': -1
       },
-      { name: 'dirty_count' }
+      { name: 'dirty_count' },
+      {}
     );
   }
 }
