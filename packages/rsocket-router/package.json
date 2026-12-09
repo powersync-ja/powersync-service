@@ -25,7 +25,7 @@
   },
   "devDependencies": {
     "@types/ws": "~8.2.0",
-    "bson": "^6.10.4",
+    "bson": "catalog:",
     "rsocket-websocket-client": "1.0.0-alpha.3"
   }
 }

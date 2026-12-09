@@ -8,6 +8,9 @@ packages:
   - '!**/test/**'
 
 catalog:
+  # We test with specific driver versions - keep them pinned.
+  mongodb: =7.10.0
+  bson: =7.3.4
   zod: ^4.6.7
   vitest: ^4.1.11
   '@vitest/ui': ^4.1.11
@@ -18,7 +21,6 @@ catalog:
 
 allowBuilds:
   # These need install scripts to download/build native modules
-  '@mongodb-js/zstd': true
   esbuild: false
 
 overrides:
