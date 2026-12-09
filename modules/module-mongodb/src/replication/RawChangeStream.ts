@@ -149,6 +149,10 @@ async function* rawChangeStreamInner(
    * Typically '$cmd.aggregate', but we need to use the ns from the cursor.
    */
   let nsCollection: string | null = null;
+  let pendingBatch: Promise<ChangeStreamBatch> | null = null;
+  // Prefetch overlaps foreground processing, so its spans must use a separate stack.
+  const fetchTracer =
+    options.tracer == null ? undefined : new PerformanceTracer<'changestream'>('MongoDB source fetch');
 
   const collection = options.collection ?? 1;
   let abortPromise: Promise<any> | null = null;
@@ -167,6 +171,7 @@ async function* rawChangeStreamInner(
   options.signal?.addEventListener('abort', onAbort);
 
   try {
+    let batch: ChangeStreamBatch;
     {
       using aggregateSpan = options.tracer?.span('changestream', 'aggregate');
       // Step 1: Send the aggregate command to start the change stream
@@ -195,7 +200,7 @@ async function* rawChangeStreamInner(
       cursorId = BigInt(cursor.id);
       nsCollection = namespaceCollection(cursor.ns);
 
-      let batch = cursor.firstBatch;
+      const firstBatch = cursor.firstBatch;
 
       if (cursor.postBatchResumeToken == null) {
         // Deviation from spec: We require that the server always returns a postBatchResumeToken.
@@ -203,18 +208,19 @@ async function* rawChangeStreamInner(
         throw new ReplicationAssertionError(`postBatchResumeToken from aggregate response`);
       }
 
-      yield {
-        events: batch,
+      batch = {
+        events: firstBatch,
         resumeToken: cursor.postBatchResumeToken,
         byteSize: aggregateResult.cursor.byteLength
       };
     }
 
-    // Step 2: Poll using getMore until the cursor is closed
-    while (cursorId && cursorId !== 0n) {
+    // Step 2: Poll using getMore until the cursor is closed. Only one command
+    // runs at a time, on the same session as the original aggregate.
+    const getMore = async (): Promise<ChangeStreamBatch> => {
       options.signal?.throwIfAborted();
 
-      using commandSpan = options.tracer?.span('changestream', 'getmore');
+      using commandSpan = fetchTracer?.span('changestream', 'getmore');
       const getMoreCommand: mongo.Document = {
         getMore: cursorId,
         collection: nsCollection,
@@ -248,15 +254,32 @@ async function* rawChangeStreamInner(
         // postBatchResumeToken is returned in MongoDB 4.0.7 and later, and we support 6.0+
         throw new ReplicationAssertionError(`postBatchResumeToken from aggregate response`);
       }
-      yield {
+      return {
         events: nextBatch,
         resumeToken: cursor.postBatchResumeToken,
         byteSize: getMoreResult.cursor.byteLength
       };
-    }
+    };
 
-    options.signal?.throwIfAborted();
-    throw new ReplicationAssertionError(`Change stream ended unexpectedly`);
+    while (true) {
+      options.signal?.throwIfAborted();
+      // Fetch one raw batch ahead while the consumer parses and persists this
+      // batch. Do not advance the parser or durable resume state here. The outer
+      // retry loop only observes this failure after the yielded batch is consumed.
+      pendingBatch = cursorId && cursorId !== 0n ? getMore() : null;
+      // A fetch can fail while the consumer is busy. Observe it immediately,
+      // retaining the original rejection for the next iteration.
+      pendingBatch?.catch(() => {});
+      yield batch;
+      options.signal?.throwIfAborted();
+      if (pendingBatch == null) {
+        throw new ReplicationAssertionError(`Change stream ended unexpectedly`);
+      }
+      // Foreground stats count only the wait that prefetch could not hide.
+      using waitSpan = options.tracer?.span('changestream', 'wait_for_batch');
+      batch = await pendingBatch;
+      pendingBatch = null;
+    }
   } finally {
     options.signal?.removeEventListener('abort', onAbort);
     if (abortPromise != null) {
@@ -270,6 +293,9 @@ async function* rawChangeStreamInner(
         })
         .catch(() => {});
     }
+    // Kill before joining: the consumer may return/throw while the prefetched
+    // getMore is long-polling. Finish that command before releasing the session.
+    await pendingBatch?.catch(() => {});
   }
 }
 
