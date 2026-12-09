@@ -40,6 +40,9 @@ overrides:
   '@azure/identity>@azure/msal-node': 7.1.2
   fast-uri@3.1.8: 3.1.9
 
+patchedDependencies:
+  mongodb@7.10.0: 4dae0184c07b6d4426c15646a7ee3b973a927736d33e8e77b5e9c8f888687636
+
 importers:
 
   .:
@@ -124,7 +127,7 @@ importers:
         version: 7.3.4
       mongodb:
         specifier: 'catalog:'
-        version: 7.10.0(snappy@7.3.3)
+        version: 7.10.0(patch_hash=4dae0184c07b6d4426c15646a7ee3b973a927736d33e8e77b5e9c8f888687636)(snappy@7.3.3)
       mongodb-connection-string-url:
         specifier: ^7.0.3
         version: 7.0.3
@@ -6863,7 +6866,7 @@ snapshots:
       '@types/whatwg-url': 13.0.0
       whatwg-url: 15.1.0
 
-  mongodb@7.10.0(snappy@7.3.3):
+  mongodb@7.10.0(patch_hash=4dae0184c07b6d4426c15646a7ee3b973a927736d33e8e77b5e9c8f888687636)(snappy@7.3.3):
     dependencies:
       '@mongodb-js/saslprep': 1.6.5
       bson: 7.3.4
