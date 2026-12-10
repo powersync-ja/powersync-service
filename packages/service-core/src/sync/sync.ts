@@ -204,7 +204,7 @@ async function* streamResponseInner(
 
       // Since yielding can block, we update the state just before yielding the checkpoint batch.
       line.advance();
-      if ('checkpoint_diff' in checkpointLine && bucketsToFetch.length === 0) {
+      if (bucketsToFetch.length === 0) {
         // Nothing needs downloading, so completion is already known. Emit both lines now.
         {
           using _ = tracer.span('sending', 'checkpoint');
