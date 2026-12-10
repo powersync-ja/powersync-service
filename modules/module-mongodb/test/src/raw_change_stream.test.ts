@@ -11,9 +11,9 @@ import { clearTestDb, connectMongoData, requireFailCommand } from './util.js';
 // DocumentDB only supports cluster-level change streams — collection- and
 // database-level streams fail with NamespaceNotFound ("Collection not found"),
 // which is why production always uses cluster-level streams on DocumentDB.
-// The cluster-level size tracking test is also skipped: its strict batching
-// assertions (exact batch counts, immediate event delivery per readAll pass)
-// are racy against a remote DocumentDB cluster with multi-second event latency.
+// The cluster-level size tracking test is also skipped: its bounded polling
+// and total-byte assertions are sensitive to a remote DocumentDB cluster's
+// multi-second event latency.
 // Byte tracking on DocumentDB is exercised indirectly by documentdb_mode.test.ts.
 describe('internal mongodb utils', () => {
   // The implementation relies on internal APIs, so we verify this works as expected for various types of change streams.
@@ -339,42 +339,47 @@ describe('internal mongodb utils', () => {
       });
     }
 
-    let batchBytes: number[] = [];
+    await using streamDisposer = {
+      async [Symbol.asyncDispose]() {
+        await stream.return?.();
+      }
+    };
+    const readDocs: mongo.Document[] = [];
     let totalBytes = 0;
 
-    const readAll = async () => {
-      while (true) {
+    const readAll = async (expectedEventCount: number = 0) => {
+      for (let i = 0; i < 10; i++) {
         const next = await stream.next();
         if (next.done) {
-          break;
+          throw new Error('Change stream ended unexpectedly');
         }
         const bytes = next.value.byteSize;
-        batchBytes.push(bytes);
+        expect(bytes).toBeGreaterThan(0);
         totalBytes += bytes;
+        readDocs.push(...next.value.events.map((event) => bson.deserialize(event).fullDocument));
 
-        if (next.value.events.length == 0) {
-          break;
+        // A prefetched empty batch may precede events from an already completed insert.
+        if (next.value.events.length == 0 && readDocs.length >= expectedEventCount) {
+          return;
         }
       }
+
+      throw new Error(`Did not receive ${expectedEventCount} events followed by an empty batch after 10 batches`);
     };
 
     await readAll();
 
     await collection.insertOne({ test: 1 });
-    await readAll();
+    await readAll(1);
     await collection.insertOne({ test: 2 });
-    await readAll();
+    await readAll(2);
     await collection.insertOne({ test: 3 });
-    await readAll();
+    await readAll(3);
 
-    await stream.return?.();
+    expect(readDocs).toMatchObject([{ test: 1 }, { test: 2 }, { test: 3 }]);
 
-    // The exact length by vary based on exact batching logic, but we do want to know when it changes.
-    // Note: If this causes unstable tests, we can relax this check.
-    expect(batchBytes.length).toEqual(7);
-
-    // Current tests show 4464-4576 bytes for the size, depending on the type of change stream.
-    // This can easily vary based on the mongodb version and general conditions, so we just check the general range.
+    // The total size can vary based on batching, the MongoDB version and general conditions,
+    // so we just check the general range.
     // For the most part, if any bytes are reported, the tracking is working.
     expect(totalBytes).toBeGreaterThan(2000);
     expect(totalBytes).toBeLessThan(8000);
