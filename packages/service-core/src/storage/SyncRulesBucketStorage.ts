@@ -33,6 +33,12 @@ export interface SyncRulesBucketStorage
   readonly replicationStreamName: string;
   readonly storageConfig: StorageVersionConfig;
 
+  /**
+   * Optional input row-count target for source connectors to coordinate fetch
+   * sizes with storage. This is a hint, not a source query or transaction limit.
+   */
+  readonly replicationInputBatchSize?: number;
+
   readonly factory: BucketStorageFactory;
   readonly logger: Logger;
 

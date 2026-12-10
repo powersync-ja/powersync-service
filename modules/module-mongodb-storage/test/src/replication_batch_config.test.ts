@@ -82,6 +82,7 @@ describe.each([1, 4])('replication batch configuration v%s', (storageVersion) =>
       expect(factory.replicationBatchLimits).toBe(limits);
       const stream = await factory.updateSyncRules(updateSyncRulesFromYaml(CONFIG, { storageVersion }));
       const buckets = await getTestStorage(factory, stream);
+      expect(buckets.replicationInputBatchSize).toBe(limits.maxInputBatchCount);
       const beforeBatchFlush = vi.fn();
       await using writer = await buckets.createWriter({
         ...test_utils.BATCH_OPTIONS,

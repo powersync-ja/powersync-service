@@ -32,7 +32,7 @@ describe('filtered snapshot count', () => {
     expect(context.count).toHaveBeenCalledWith(FILTER, {
       collation: { locale: 'simple' },
       readConcern: 'majority',
-      timeoutMS: 10_000,
+      maxTimeMS: 10_000,
       signal: context.controller.signal
     });
     expect(context.metadata).not.toHaveBeenCalled();
@@ -62,9 +62,9 @@ describe('filtered snapshot count', () => {
         allowDiskUse: false
       })
     );
-    const timeoutMS = context.aggregate.mock.calls[0][1]!.timeoutMS!;
-    expect(timeoutMS).toBeGreaterThan(0);
-    expect(timeoutMS).toBeLessThanOrEqual(10_000);
+    const maxTimeMS = context.aggregate.mock.calls[0][1]!.maxTimeMS!;
+    expect(maxTimeMS).toBeGreaterThan(0);
+    expect(maxTimeMS).toBeLessThanOrEqual(10_000);
     expect(context.close).toHaveBeenCalled();
   });
 

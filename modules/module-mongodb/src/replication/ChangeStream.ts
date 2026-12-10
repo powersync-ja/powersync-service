@@ -38,6 +38,7 @@ import {
 import { openMongoReplicationStream } from './MongoReplicationStream.js';
 import type { MongoReplicationStreamBatch } from './MongoReplicationStreamTypes.js';
 import { MongoSnapshotter, MongoSnapshotterHooks } from './MongoSnapshotter.js';
+import { getMongoSourceBatchSize } from './MongoSourceBatchSize.js';
 import { ChangeStreamBatch, ProjectedChangeStreamDocument } from './RawChangeStream.js';
 import { CHECKPOINTS_COLLECTION, detectDocumentDb, timestampToDate } from './replication-utils.js';
 import { DirectSourceRowConverter, SourceRowConverter } from './SourceRowConverter.js';
@@ -135,7 +136,7 @@ export class ChangeStream {
 
   private logger: Logger;
 
-  private snapshotChunkLength: number;
+  private readonly sourceBatchSize: number;
 
   private changeStreamTimeout: number;
 
@@ -162,7 +163,7 @@ export class ChangeStream {
     this.metrics = options.metrics;
     this.group_id = options.storage.replicationStreamId;
     this.connections = options.connections;
-    this.snapshotChunkLength = options.snapshotChunkLength ?? 6_000;
+    this.sourceBatchSize = getMongoSourceBatchSize(options.storage, options.snapshotChunkLength);
     this.keepaliveIntervalMs = options.keepaliveIntervalMs ?? 60_000;
     this.streamingProgressIntervalMs = options.streamingProgressIntervalMs ?? 10_000;
     if (options.maxAwaitTimeMS) {
@@ -617,7 +618,7 @@ export class ChangeStream {
       skipInitialTimestamp: true,
       onBatch: options.onBatch,
       options: {
-        batchSize: options.batchSize ?? this.snapshotChunkLength,
+        batchSize: options.batchSize ?? this.sourceBatchSize,
         maxAwaitTimeMS: options.maxAwaitTimeMS ?? this.maxAwaitTimeMS,
         maxTimeMS: this.changeStreamTimeout,
         signal: options.signal,

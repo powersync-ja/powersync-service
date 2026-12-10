@@ -15,14 +15,16 @@ export const up: migrations.PowerSyncMigrationFunction = async (context) => {
       {
         processed_at_lsn: 1
       },
-      { name: 'processed_at_lsn' }
+      { name: 'processed_at_lsn' },
+      {}
     );
 
     await db.custom_write_checkpoints.createIndex(
       {
         op_id: 1
       },
-      { name: 'op_id' }
+      { name: 'op_id' },
+      {}
     );
   } finally {
     await db.client.close();
