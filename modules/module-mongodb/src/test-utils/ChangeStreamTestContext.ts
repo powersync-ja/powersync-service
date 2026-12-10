@@ -6,7 +6,6 @@ import {
   createCoreReplicationMetrics,
   initializeCoreReplicationMetrics,
   InternalOpId,
-  isBatchEnd,
   LEGACY_STORAGE_VERSION,
   OplogEntry,
   ProtocolOpId,
@@ -403,16 +402,10 @@ export class ChangeStreamTestContext implements AsyncDisposable {
         break;
       }
       for (let chunk of chunks) {
-        if (isBatchEnd(chunk)) {
-          if (!chunk.hasMore) {
-            return data;
-          }
-        } else {
-          data = data.concat(chunk.chunkData.data ?? []);
-          map = [this.bucketRequest(bucket, BigInt(chunk.chunkData.next_after))];
-          if (!chunk.chunkData.has_more) {
-            return data;
-          }
+        data = data.concat(chunk.chunkData.data ?? []);
+        map = [this.bucketRequest(bucket, BigInt(chunk.chunkData.next_after))];
+        if (!(chunk.requestHasMore ?? chunk.chunkData.has_more)) {
+          return data;
         }
       }
     }

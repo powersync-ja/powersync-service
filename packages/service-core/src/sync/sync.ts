@@ -1,12 +1,12 @@
 import { JSONBig, JsonContainer } from '@powersync/service-jsonbig';
 import { BucketPriority, HydratedSyncConfig, ResolvedBucket, SqliteJsonValue } from '@powersync/service-sync-rules';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import * as auth from '../auth/auth-index.js';
 import * as storage from '../storage/storage-index.js';
 import * as util from '../util/util-index.js';
 
 import { Logger, logger as defaultLogger } from '@powersync/lib-services-framework';
-import { isBatchEnd } from '../storage/storage-index.js';
 import { mergeAsyncIterables } from '../streams/streams-index.js';
 import { PerformanceTracer, type Span } from '../tracing/PerformanceTracer.js';
 import { BucketChecksumState, CheckpointLine, type SyncCheckpointTraceCategory } from './BucketChecksumState.js';
@@ -44,9 +44,7 @@ export interface SyncStreamParameters {
   tracker: RequestTracker;
 }
 
-export async function* streamResponse(
-  options: SyncStreamParameters
-): AsyncIterable<util.StreamingSyncLine | string | null> {
+export async function* streamResponse(options: SyncStreamParameters): AsyncIterable<util.StreamingSyncBatch> {
   const {
     syncContext,
     bucketStorage,
@@ -60,27 +58,27 @@ export async function* streamResponse(
   } = options;
   const logger = options.logger ?? defaultLogger;
 
-  // Merge the two streams, and abort as soon as one of the streams ends or the consumer stops.
-  const merged = mergeAsyncIterables(
-    [
-      (signal) =>
-        streamResponseInner(
-          syncContext,
-          bucketStorage,
-          syncRules,
-          params,
-          token,
-          tracker,
-          signal,
-          logger,
-          isEncodingAsBson
-        ),
-      (signal) => tokenStream(token, signal, tokenStreamOptions)
-    ],
-    signal
-  );
-
   try {
+    // Merge the two streams, and abort as soon as one of the streams ends or the consumer stops.
+    const merged = mergeAsyncIterables(
+      [
+        (signal) =>
+          streamResponseInner(
+            syncContext,
+            bucketStorage,
+            syncRules,
+            params,
+            token,
+            tracker,
+            signal,
+            logger,
+            isEncodingAsBson
+          ),
+        (signal) => tokenStream(token, signal, tokenStreamOptions)
+      ],
+      signal
+    );
+
     yield* merged;
   } catch (e) {
     // Parent cancellation ends this response normally, even when its reason is not an AbortError.
@@ -103,7 +101,7 @@ async function* streamResponseInner(
   signal: AbortSignal,
   logger: Logger,
   isEncodingAsBson: boolean
-): AsyncGenerator<util.StreamingSyncLine | string | null> {
+): AsyncGenerator<util.StreamingSyncBatch> {
   const checkpointUserId = util.checkpointUserId(tokenPayload.userIdString, params.client_id);
 
   const checksumState = new BucketChecksumState({
@@ -204,11 +202,30 @@ async function* streamResponseInner(
 
       const { checkpointLine, bucketsToFetch, bucketDataRequestHint } = line;
 
-      // Since yielding can block, we update the state just before yielding the line.
+      // Since yielding can block, we update the state just before yielding the checkpoint batch.
       line.advance();
+      if ('checkpoint_diff' in checkpointLine && bucketsToFetch.length === 0) {
+        // Nothing needs downloading, so completion is already known. Emit both lines now.
+        {
+          using _ = tracer.span('sending', 'checkpoint');
+          yield [
+            checkpointLine,
+            {
+              checkpoint_complete: { last_op_id: util.internalToExternalOpId(checkpoint.checkpoint) }
+            }
+          ];
+        }
+        logger.info(`checkpoint_complete: ${checkpoint.checkpoint}`, {
+          ...checkpointLogDetails(checkpoint),
+          ms: getCheckpointTraceTimings(trace.span)
+        });
+        activeCheckpoint = null;
+        await pauseBetweenCheckpoints(signal);
+        continue;
+      }
       {
         using _ = tracer.span('sending', 'checkpoint');
-        yield checkpointLine;
+        yield [checkpointLine];
       }
 
       // Start syncing data for buckets up to the checkpoint. As soon as we have completed at least one priority and
@@ -330,9 +347,7 @@ async function* streamResponseInner(
         activeCheckpoint = null;
       }
 
-      if (!abortCheckpointSignal.aborted) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
+      await pauseBetweenCheckpoints(abortCheckpointSignal);
     } while (!signal.aborted);
   } catch (error) {
     iterationFailure = { error };
@@ -347,6 +362,19 @@ async function* streamResponseInner(
     }
 
     await closeCheckpointWatcher(checkpointWatchController, newCheckpoints, nextCheckpointPromise, iterationFailure);
+  }
+}
+
+/**
+ * Yield to the event loop between checkpoints, stopping the delay on supersession or disconnect.
+ */
+async function pauseBetweenCheckpoints(signal: AbortSignal): Promise<void> {
+  try {
+    await sleep(10, undefined, { signal });
+  } catch (error) {
+    if (!isAbortError(error)) {
+      throw error;
+    }
   }
 }
 
@@ -415,19 +443,31 @@ type CheckpointResult =
       invalidationReason: 'compacted' | 'checkpoint_error' | 'checkpoint_superseded' | 'checkpoint_cancelled';
     };
 
+/**
+ * Build completion only when the current checkpoint (or priority) is known to be fully downloaded.
+ */
+function checkpointCompletion(request: BucketDataRequest): {
+  line: util.StreamingSyncCheckpointComplete | util.StreamingSyncCheckpointPartiallyComplete;
+  result: CheckpointResult;
+} {
+  const last_op_id = util.internalToExternalOpId(request.checkpoint.checkpoint);
+  if (request.forPriority != null) {
+    return {
+      line: { partial_checkpoint_complete: { last_op_id, priority: request.forPriority } },
+      result: { result: 'partial_checkpoint_complete' }
+    };
+  }
+  return { line: { checkpoint_complete: { last_op_id } }, result: { result: 'checkpoint_complete' } };
+}
+
 async function* bucketDataInBatches(
   request: BucketDataRequest
-): AsyncGenerator<util.StreamingSyncLine | string | null, CheckpointResult | null> {
-  let isDone = false;
-  while (!request.abort_batch.aborted && !isDone) {
+): AsyncGenerator<util.StreamingSyncBatch, CheckpointResult | null> {
+  while (!request.abort_batch.aborted) {
     // The code below is functionally the same as this for-await loop below.
     // However, the for-await loop appears to have a memory leak, so we avoid it.
-    // for await (const { done, data } of bucketDataBatch(storage, checkpoint, dataBuckets, raw_data, signal)) {
-    //   yield data;
-    //   if (done) {
-    //     isDone = true;
-    //   }
-    //   break;
+    // for await (const batch of bucketDataBatch(request)) {
+    //   yield batch;
     // }
     const iter = bucketDataBatch(request);
     try {
@@ -439,12 +479,8 @@ async function* bucketDataInBatches(
           }
           break;
         } else {
-          const { done, data } = value;
           using _ = request.tracer.span('sending', 'data');
-          yield data;
-          if (done) {
-            isDone = true;
-          }
+          yield value;
         }
       }
     } finally {
@@ -454,17 +490,12 @@ async function* bucketDataInBatches(
   return null;
 }
 
-interface BucketDataBatchResult {
-  done: boolean;
-  data: any;
-}
-
 /**
  * Extracted as a separate internal function just to avoid memory leaks.
  */
 async function* bucketDataBatch(
   request: BucketDataRequest
-): AsyncGenerator<BucketDataBatchResult, CheckpointResult | null> {
+): AsyncGenerator<util.StreamingSyncBatch, CheckpointResult | null> {
   const {
     syncContext,
     bucketStorage: storage,
@@ -508,11 +539,6 @@ async function* bucketDataBatch(
       if (abort_connection.aborted) {
         return null;
       }
-      if (isBatchEnd(chunk)) {
-        // This replaces any other has_more value, since the batch end is the last chunk.
-        has_more = chunk.hasMore;
-        break;
-      }
       const { chunkData: r, targetOp } = chunk;
       if (r.has_more) {
         has_more = true;
@@ -530,6 +556,10 @@ async function* bucketDataBatch(
           nextAfter: BigInt(r.next_after),
           hasMore: r.has_more
         });
+        if (chunk.requestHasMore != null) {
+          has_more = chunk.requestHasMore;
+          break;
+        }
         continue;
       }
       logger.debug(`Sending data for ${r.bucket}`);
@@ -543,15 +573,31 @@ async function* bucketDataBatch(
         : // We can send the object as-is, which will be converted to JSON or BSON by a downstream transformer.
           ({ data: r } satisfies util.StreamingSyncData);
 
-      yield { data: line, done: false };
+      if (chunk.requestHasMore === false && !checkpointInvalidated) {
+        // Storage already knows this is the final chunk. Do not read again or hold data over DB work.
+        // This also helps to combine the final data chunk with the checkpoint_complete line in one batch,
+        // instead of sending the checkpoint_complete in the next data frame.
+        onRowsSent(statsForBatch(r));
+        checkpointLine.updateBucketPosition({ bucket: r.bucket, nextAfter: BigInt(r.next_after), hasMore: false });
+        const completion = checkpointCompletion(request);
+        yield [line, completion.line];
+        return completion.result;
+      }
+
+      yield [line];
 
       // IMPORTANT: This does not affect the output stream, but is used to flush
       // iterator memory in case if large data sent.
-      yield { data: null, done: false };
+      yield [];
 
       onRowsSent(statsForBatch(r));
 
       checkpointLine.updateBucketPosition({ bucket: r.bucket, nextAfter: BigInt(r.next_after), hasMore: r.has_more });
+
+      if (chunk.requestHasMore != null) {
+        has_more = chunk.requestHasMore;
+        break;
+      }
 
       // Check if syncing bucket data is supposed to stop before fetching more data
       // from storage.
@@ -565,27 +611,12 @@ async function* bucketDataBatch(
         // Checkpoint invalidated by a CLEAR or MOVE op.
         // Don't send the checkpoint_complete line in this case.
         // More data should be available immediately for a new checkpoint.
-        yield { data: null, done: true };
+        yield [];
         return { result: 'invalidated', invalidationReason: 'compacted' };
       } else {
-        if (request.forPriority != null) {
-          const line: util.StreamingSyncCheckpointPartiallyComplete = {
-            partial_checkpoint_complete: {
-              last_op_id: util.internalToExternalOpId(checkpoint.checkpoint),
-              priority: request.forPriority
-            }
-          };
-          yield { data: line, done: true };
-          return { result: 'partial_checkpoint_complete' };
-        } else {
-          const line: util.StreamingSyncCheckpointComplete = {
-            checkpoint_complete: {
-              last_op_id: util.internalToExternalOpId(checkpoint.checkpoint)
-            }
-          };
-          yield { data: line, done: true };
-          return { result: 'checkpoint_complete' };
-        }
+        const completion = checkpointCompletion(request);
+        yield [completion.line];
+        return completion.result;
       }
     }
   } finally {

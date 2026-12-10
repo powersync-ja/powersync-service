@@ -43,7 +43,6 @@ streams:
             targetOp: null
           };
         }
-        yield { hasMore: true };
       },
       watchCheckpointChanges: async function* ({ signal }) {
         yield {

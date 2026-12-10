@@ -142,6 +142,9 @@ export type StreamingSyncLine =
   | StreamingSyncCheckpointPartiallyComplete
   | StreamingSyncKeepalive;
 
+/** Internal output unit. Strings are pre-serialized legacy JSON lines; an empty array releases retained batches. */
+export type StreamingSyncBatch = (StreamingSyncLine | string)[];
+
 /**
  * 64-bit unsigned number, as a base-10 string.
  */
