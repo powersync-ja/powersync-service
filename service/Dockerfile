@@ -105,9 +105,10 @@ ENV NODE_ENV=production
 RUN addgroup -S -g 901 web && \
     adduser -S -D -u 901 -G web -h /home/web web
 
-# Install the latest system CA certificates.
+# Upgrade system packages and install the latest system CA certificates.
 # Require the version fixing the October 2026 eMudhra compromise.
-RUN apk add --no-cache 'ca-certificates>=20261020-r0' libatomic libstdc++
+RUN apk upgrade --no-cache && \
+    apk add --no-cache 'ca-certificates>=20261020-r0' libatomic libstdc++
 
 RUN mkdir -p .probes && chown -R web:web .probes
 

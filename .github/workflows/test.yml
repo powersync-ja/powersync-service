@@ -69,6 +69,7 @@ jobs:
       - name: Test Build Docker Image
         uses: docker/build-push-action@v5
         with:
+          pull: true
           context: .
           platforms: linux/amd64
           push: false
