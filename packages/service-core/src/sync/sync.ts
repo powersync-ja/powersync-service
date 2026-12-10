@@ -62,8 +62,8 @@ export async function* streamResponse(options: SyncStreamParameters): AsyncItera
     // Merge the two streams, and abort as soon as one of the streams ends or the consumer stops.
     const merged = mergeAsyncIterables(
       [
-        (signal) =>
-          streamResponseInner(
+        (signal) => {
+          const source = streamResponseInner(
             syncContext,
             bucketStorage,
             syncRules,
@@ -73,7 +73,18 @@ export async function* streamResponse(options: SyncStreamParameters): AsyncItera
             signal,
             logger,
             isEncodingAsBson
-          ),
+          );
+          if (syncContext.createSyncStreamAdapter == null) {
+            return source;
+          }
+          const adapter = syncContext.createSyncStreamAdapter({
+            params,
+            isEncodingAsBson,
+            signal,
+            reportDataSyncedBytesDiff: (diff) => tracker.addDataSyncedBytesDiff(diff)
+          });
+          return adapter.transform(source);
+        },
         (signal) => tokenStream(token, signal, tokenStreamOptions)
       ],
       signal

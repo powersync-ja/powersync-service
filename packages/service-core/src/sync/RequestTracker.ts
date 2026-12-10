@@ -9,7 +9,9 @@ import { SyncBucketData } from '../util/protocol-types.js';
  */
 export class RequestTracker {
   operationsSynced = 0;
+  /** Original JSON/BSON protocol size before data-level or transport compression. */
   dataSyncedBytes = 0;
+  /** Output bytes after data-level compression and, when enabled, transport compression. */
   dataSentBytes = 0;
   operationCounts: OperationCounts = { put: 0, remove: 0, move: 0, clear: 0 };
   largeBuckets: Record<string, number> = {};
@@ -17,6 +19,8 @@ export class RequestTracker {
   private encoding: string | undefined = undefined;
   private lastCheckpointLogOperationsSynced = 0;
   private lastCheckpointLogDataSyncedBytes = 0;
+  // Negative corrections must offset future bytes: OpenTelemetry counters cannot be decremented.
+  private pendingDataSyncedBytesDiff = 0;
 
   constructor(private metrics: MetricsEngine) {
     this.metrics = metrics;
@@ -39,19 +43,39 @@ export class RequestTracker {
     this.encoding = encoding;
   }
 
-  addPlaintextDataSynced(bytes: number) {
-    this.dataSyncedBytes += bytes;
+  /**
+   * Adjusts synced volume for data transformations without changing sent bytes. Positive differences
+   * are recorded immediately; negative differences offset subsequent byte additions so metric
+   * increments remain nonnegative. Report immediately before yielding the transformed output.
+   */
+  addDataSyncedBytesDiff(diff: number) {
+    if (diff < 0) {
+      this.pendingDataSyncedBytesDiff += diff;
+    } else {
+      this.addDataSyncedBytes(diff);
+    }
+  }
 
-    this.metrics.getCounter(APIMetric.DATA_SYNCED_BYTES).add(bytes);
+  private addDataSyncedBytes(bytes: number) {
+    const adjustedBytes = bytes + this.pendingDataSyncedBytesDiff;
+    this.pendingDataSyncedBytesDiff = Math.min(0, adjustedBytes);
+    const syncedBytes = Math.max(0, adjustedBytes);
+    this.dataSyncedBytes += syncedBytes;
+    this.metrics.getCounter(APIMetric.DATA_SYNCED_BYTES).add(syncedBytes);
+  }
+
+  /** Records serialized output. Transformer corrections affect synced volume, never actual sent bytes. */
+  addPlaintextDataSynced(bytes: number) {
+    this.addDataSyncedBytes(bytes);
 
     if (this.encoding == null) {
       // This avoids having to create a separate stream just to track this
       this.dataSentBytes += bytes;
-
       this.metrics.getCounter(APIMetric.DATA_SENT_BYTES).add(bytes);
     }
   }
 
+  /** Records actual transport-compressed output, for data_sent_bytes only. */
   addCompressedDataSent(bytes: number) {
     if (this.encoding == null) {
       throw new ServiceAssertionError('No compression encoding set');

@@ -1,9 +1,12 @@
 import { Semaphore, SemaphoreInterface, withTimeout } from 'async-mutex';
+import type { CreateSyncStreamAdapter } from './SyncStreamAdapter.js';
 
 export interface SyncContextOptions {
   maxBuckets: number;
   maxParameterQueryResults: number;
   maxDataFetchConcurrency: number;
+  /** Called once per connection. The adapter's output iterator owns transformation state and cleanup. */
+  createSyncStreamAdapter?: CreateSyncStreamAdapter;
 }
 
 /**
@@ -23,8 +26,10 @@ export class SyncContext {
   readonly maxParameterQueryResults: number;
 
   readonly syncSemaphore: SemaphoreInterface;
+  readonly createSyncStreamAdapter: CreateSyncStreamAdapter | undefined;
 
   constructor(options: SyncContextOptions) {
+    this.createSyncStreamAdapter = options.createSyncStreamAdapter;
     this.maxBuckets = options.maxBuckets;
     this.maxParameterQueryResults = options.maxParameterQueryResults;
     this.syncSemaphore = withTimeout(
