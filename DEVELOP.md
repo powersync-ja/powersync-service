@@ -101,4 +101,22 @@ changeset add
 
 Merging a PR with changeset files will automatically create a release PR. Merging the release PR will bump versions, tag and publish packages.
 
-The Docker image is published by manually triggering the `Docker Image Release` Github Action. The Docker image version is extracted from the `./service/package.json` `version` field.
+## Docker images
+
+Docker images are published to Docker Hub by manually triggering these GitHub Actions. The image version is extracted from the `./service/package.json` `version` field.
+
+| Workflow                    | Run against                      | Tags                                                       |
+| --------------------------- | -------------------------------- | ---------------------------------------------------------- |
+| `Development Image Release` | Any branch with changesets       | `{version}-dev-{timestamp}`                                |
+| `Docker Next Release`       | A release tag, e.g. `v1.21.0`    | `1.21.0-next`, `1.21-next`, `1-next`                       |
+| `Docker Stable Release`     | A release tag already on `next`  | `1.21.0`, `1.21`, `1`, `latest` (promotes the next image)  |
+
+For example:
+
+```bash
+gh workflow run docker-next.yaml --ref v1.21.0
+```
+
+The development and next workflows build each platform on a native runner and push the platform images to Docker Hub by digest. A final merge job combines them into one image and adds the tags.
+
+The build and merge jobs run in the `dockerhub` environment, which requires approval for each job. A run therefore needs two approvals: one once the version is resolved, which covers both platform builds, and one for the merge job once the builds complete. Nothing is tagged until the merge is approved, and rejecting it leaves only untagged platform images in Docker Hub. The stable workflow only re-tags existing images, so it needs a single approval when it starts.
