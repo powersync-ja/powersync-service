@@ -1,4 +1,5 @@
 export * from './BucketChecksumState.js';
+export * from './DataCompression.js';
 export * from './RequestTracker.js';
 export * from './safeRace.js';
 export * from './sync.js';

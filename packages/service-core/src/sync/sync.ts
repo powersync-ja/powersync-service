@@ -660,6 +660,9 @@ function transformLegacyResponse(bucketData: util.SyncBucketData): util.SyncBuck
   return {
     ...bucketData,
     data: bucketData.data.map((entry) => {
+      if (entry.c != null) {
+        return { ...entry, checksum: BigInt(entry.checksum) };
+      }
       return {
         ...entry,
         data: entry.data == null ? null : new JsonContainer(entry.data as string),

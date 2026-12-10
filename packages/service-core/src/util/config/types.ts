@@ -40,6 +40,7 @@ export type ResolvedPowerSyncConfig = {
   port: number;
   sync_rules: SyncRulesConfig;
   api_tokens: string[];
+  data_compression: { enabled: boolean };
   jwt_audiences: string[];
   token_max_expiration: string;
   metadata: Record<string, string>;

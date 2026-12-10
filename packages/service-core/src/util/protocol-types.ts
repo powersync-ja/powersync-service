@@ -1,6 +1,7 @@
 import { JsonContainer } from '@powersync/service-jsonbig';
 import { BucketPriority, SqliteJsonRow } from '@powersync/service-sync-rules';
 import { orNull } from '@powersync/service-types';
+import type { UUID } from 'bson';
 import * as t from 'ts-codec';
 
 export const BucketRequest = t.object({
@@ -77,6 +78,9 @@ export const StreamingSyncRequest = t.object({
    */
   raw_data: t.boolean.optional(),
 
+  /** Advertise Zstd row decompression support. Object values allow future negotiation extensions. BSON only. */
+  data_compression: t.boolean.or(t.record(t.any)).optional(),
+
   /**
    * Client parameters to be passed to the sync config.
    */
@@ -134,7 +138,17 @@ export interface StreamingSyncKeepalive {
   token_expires_in: number;
 }
 
+/** BSON-only. A dictionary must be sent before any chunk or operation references its id. */
+export interface StreamingSyncDictionary {
+  dictionary: {
+    /** Globally unique dictionary id, encoded as BSON binary subtype 4 (UUID), never a string. */
+    id: UUID;
+    dictionary: Uint8Array;
+  };
+}
+
 export type StreamingSyncLine =
+  | StreamingSyncDictionary
   | StreamingSyncData
   | StreamingSyncCheckpoint
   | StreamingSyncCheckpointDiff
@@ -207,6 +221,8 @@ export interface BucketState {
 
 export interface SyncBucketData<Data extends ProtocolOplogData = StoredOplogData> {
   bucket: string;
+  /** Default dictionary for compressed entries, encoded as a native BSON UUID. */
+  dict?: UUID;
   data: OplogEntry<Data>[];
   /**
    * True if there _could_ be more data for this bucket, and another request must be made.
@@ -230,15 +246,23 @@ export type StoredOplogData = string | null;
 // this representation only exists on the way out for legacy clients.
 export type ProtocolOplogData = SqliteJsonRow | JsonContainer | StoredOplogData;
 
-export interface OplogEntry<Data extends ProtocolOplogData = StoredOplogData> {
+export type OplogEntry<Data extends ProtocolOplogData = StoredOplogData> = {
   op_id: ProtocolOpId;
   op: 'PUT' | 'REMOVE' | 'MOVE' | 'CLEAR';
   object_type?: string;
   object_id?: string;
-  data?: Data;
   checksum: number | bigint;
   subkey?: string;
-}
+} & (
+  | { data?: Data; c?: never; dict?: never }
+  | {
+      data?: never;
+      /** Zstd frames containing the UTF-8 JSON row. BSON connections only. */
+      c: Uint8Array;
+      /** Overrides the chunk dictionary, encoded as a native BSON UUID. */
+      dict?: UUID;
+    }
+);
 
 export interface BucketChecksum {
   bucket: string;

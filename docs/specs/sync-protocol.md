@@ -2,9 +2,25 @@
 
 This document is a work in progress - more details to be added over time.
 
+## Data compression negotiation
+
+The sync request may include `data_compression?: boolean | Record<string, unknown>`.
+`true` and an object value (including `{}`) advertise support for Zstd row decompression.
+`false` or an omitted field leaves row data uncompressed. Object properties are reserved for
+future negotiation extensions and do not currently change compression behavior.
+
+Data compression requires BSON. WebSockets use BSON; HTTP clients must select
+`Accept: application/vnd.powersync.bson-stream`. Requesting data compression on a JSON
+connection has no effect. This capability is independent of `Accept-Encoding` and transport
+compression: either or both forms of compression may be used.
+
+Server support is also optional, and clients must accept a mixture of plaintext and compressed
+rows on a negotiated connection. The server can leave small rows or rows that do not benefit
+from compression in plaintext.
+
 # Sync stream
 
-A sync stream contains 6 possible messages:
+A sync stream contains the following messages:
 
 ## StreamingSyncCheckpoint
 
@@ -119,6 +135,33 @@ Format:
 }
 ```
 
+## StreamingSyncDictionary
+
+The BSON compression protocol defines a dictionary message:
+
+```ts
+{
+  dictionary: {
+    id: UUID; // Native BSON binary subtype 4, not a UUID string.
+    dictionary: Uint8Array;
+  }
+}
+```
+
+`id` is globally unique and must identify immutable dictionary contents. The default dictionary
+reference `SyncBucketData.dict` and the per-operation override `OplogEntry.dict` use the same
+native BSON UUID representation. A referenced dictionary must have been sent earlier in the
+connection. A missing dictionary is an error requiring disconnection and retry. If neither
+reference is present, the compressed row uses no dictionary.
+
+The dictionary contents include the Zstd dictionary header and its numeric Dictionary_ID,
+which must be at least 32768 and less than 2³¹. That numeric ID is distinct from the BSON UUID.
+A frame's numeric ID, if present, must match the referenced dictionary; it does not select the
+dictionary. Without a dictionary reference, it must be zero or omitted.
+
+These types define the wire representation for compression adapters. The Node example does
+not train, emit, or reference dictionaries.
+
 # Bucket operations
 
 ## PUT
@@ -145,6 +188,14 @@ Format:
   subkey?: string;
 }
 ```
+
+On a negotiated BSON connection, `c: Uint8Array` may replace `data`. The fields are mutually
+exclusive. `c` contains one or more Zstandard frames whose decompressed bytes are the exact
+UTF-8 JSON previously carried by `data`. Checksums, operation IDs, and other operation metadata
+are unchanged. BSON encodes `c` as binary, not base64 text.
+
+The Node example supports dictionaryless compression only. It emits no dictionary reference or
+dictionary message, and its frame's Zstd Dictionary_ID is zero or omitted.
 
 ## REMOVE
 

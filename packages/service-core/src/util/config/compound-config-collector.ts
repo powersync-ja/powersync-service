@@ -162,6 +162,7 @@ export class CompoundConfigCollector {
       },
       client_keystore: keyStore,
       api_tokens: baseConfig.api?.tokens ?? [],
+      data_compression: { enabled: baseConfig.api?.data_compression?.enabled ?? false },
       port: baseConfig.port ?? 8080,
       sync_rules,
       jwt_audiences,

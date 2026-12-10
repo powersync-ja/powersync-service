@@ -360,6 +360,17 @@ export const powerSyncConfig = t
 
     api: t
       .object({
+        data_compression: t
+          .object({
+            enabled: t.boolean
+              .meta({
+                description:
+                  'Allow negotiated Zstd row compression on BSON connections. Disabled by default. Requires a registered compression implementation; Open Edition does not include one.'
+              })
+              .optional()
+          })
+          .meta({ description: 'Data-level compression, independent of HTTP/WebSocket transport compression.' })
+          .optional(),
         tokens: t
           .array(t.string)
           .meta({

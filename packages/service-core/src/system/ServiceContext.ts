@@ -7,6 +7,7 @@ import { PowerSyncMigrationManager } from '../migrations/PowerSyncMigrationManag
 import * as replication from '../replication/replication-index.js';
 import * as routes from '../routes/routes-index.js';
 import * as storage from '../storage/storage-index.js';
+import { createDataCompressionAdapter, DataCompressionProvider } from '../sync/DataCompression.js';
 import { SyncContext } from '../sync/SyncContext.js';
 import * as utils from '../util/util-index.js';
 import { SyncConfigEngine } from './SyncConfigEngine.js';
@@ -99,7 +100,10 @@ export class ServiceContextContainer implements ServiceContext {
     this.syncContext = new SyncContext({
       maxDataFetchConcurrency: configuration.api_parameters.max_data_fetch_concurrency,
       maxBuckets: configuration.api_parameters.max_buckets_per_connection,
-      maxParameterQueryResults: configuration.api_parameters.max_parameter_query_results
+      maxParameterQueryResults: configuration.api_parameters.max_parameter_query_results,
+      createSyncStreamAdapter: configuration.data_compression.enabled
+        ? (options) => createDataCompressionAdapter(options, container.getImplementation(DataCompressionProvider))
+        : undefined
     });
 
     const migrationManager = new MigrationManager();

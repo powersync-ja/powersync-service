@@ -13,6 +13,7 @@ These docs are a work in progress. When changing behavior covered by a doc page,
 ## Specs
 
 - [Sync protocol](./specs/sync-protocol.md): client-facing sync stream messages.
+- [Data compression](./data-compression.md): optional adapter registration, configuration, and the test-only Node Zstd example.
 
 ## Storage
 
