@@ -581,6 +581,8 @@ async function* bucketDataBatch(
         checkpointLine.updateBucketPosition({ bucket: r.bucket, nextAfter: BigInt(r.next_after), hasMore: false });
         const completion = checkpointCompletion(request);
         yield [line, completion.line];
+        // Release the final data batch from downstream iterators before waiting for another checkpoint.
+        yield [];
         return completion.result;
       }
 
