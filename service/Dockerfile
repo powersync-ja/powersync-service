@@ -25,7 +25,7 @@ RUN --mount=type=bind,source=crates,target=crates \
     mkdir -p rust && \
     cp target/release/libopen_edition_js_entrypoint.so rust/open_edition_js_entrypoint.node
 
-FROM node:24.22.3-alpine${ALPINE_VERSION} AS builder
+FROM node:24.24.0-alpine${ALPINE_VERSION} AS builder
 WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
