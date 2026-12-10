@@ -39,7 +39,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version-file: '.nvmrc'
+          node-version-file: '.node-version'
           cache: pnpm
 
       - name: Install dependencies
@@ -97,6 +97,7 @@ jobs:
       - name: Build Image and Push
         uses: docker/build-push-action@v6
         with:
+          pull: true
           platforms: linux/arm64,linux/amd64
           cache-from: type=registry,ref=${{vars.DOCKER_REGISTRY}}:latest
           context: .

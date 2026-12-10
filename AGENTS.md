@@ -14,7 +14,7 @@ Keep this file concise. Use it to route agents to the right docs and nearby impl
 
 ## Development Commands
 
-- Use Node from [`.nvmrc`](.nvmrc) and pnpm from the root [`packageManager`](package.json). Plain `pnpm ...` commands are fine when the shell already activates those versions. If a non-interactive shell picks the wrong versions, run commands through `source ~/.nvm/nvm.sh && nvm use && corepack pnpm ...`.
+- Use Node from [`.node-version`](.node-version) and pnpm from the root [`packageManager`](package.json). Plain `pnpm ...` commands are fine when the shell already activates those versions. If a non-interactive shell picks the wrong versions, run commands through `corepack pnpm ...`.
 - Install dependencies with `pnpm install` or, when Corepack is not already active, `corepack pnpm install`. CI enables Corepack before installing dependencies; match that locally when needed.
 - This is a pnpm workspace. Use `corepack pnpm --filter <package-or-path> <script>` for focused package commands.
 - Confirm package names in each package's `package.json`; do not use the top-level package name for package-specific filters. Path filters such as `--filter './modules/module-postgres'` are often the clearest option.

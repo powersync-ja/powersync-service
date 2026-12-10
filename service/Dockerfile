@@ -1,3 +1,4 @@
+# Keep all stages on a version supported by both the Rust and Node.js images.
 ARG ALPINE_VERSION=3.24
 
 # Keep this in sync with rust-toolchain.toml.
@@ -25,7 +26,7 @@ RUN --mount=type=bind,source=crates,target=crates \
     mkdir -p rust && \
     cp target/release/libopen_edition_js_entrypoint.so rust/open_edition_js_entrypoint.node
 
-FROM node:24.22.3-alpine${ALPINE_VERSION} AS builder
+FROM node:24.24.0-alpine${ALPINE_VERSION} AS builder
 WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
@@ -105,9 +106,10 @@ ENV NODE_ENV=production
 RUN addgroup -S -g 901 web && \
     adduser -S -D -u 901 -G web -h /home/web web
 
-# Install the latest system CA certificates.
+# Upgrade system packages and install the latest system CA certificates.
 # Require the version fixing the October 2026 eMudhra compromise.
-RUN apk add --no-cache 'ca-certificates>=20261020-r0' libatomic libstdc++
+RUN apk upgrade --no-cache && \
+    apk add --no-cache 'ca-certificates>=20261020-r0' libatomic libstdc++
 
 RUN mkdir -p .probes && chown -R web:web .probes
 
