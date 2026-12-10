@@ -1,4 +1,4 @@
-ARG ALPINE_VERSION=3.24
+ARG ALPINE_VERSION=3.25
 
 # Keep this in sync with rust-toolchain.toml.
 FROM rust:1.100.1-alpine${ALPINE_VERSION} AS rust-builder
