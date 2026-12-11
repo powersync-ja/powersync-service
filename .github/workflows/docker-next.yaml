@@ -17,7 +17,7 @@ jobs:
       minor: ${{ steps.version.outputs.minor }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           # check out full history
           # Temporarily needed for changesets

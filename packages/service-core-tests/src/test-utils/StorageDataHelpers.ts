@@ -2,7 +2,6 @@ import {
   BucketDataBatchOptions,
   BucketDataRequest,
   InternalOpId,
-  isBatchEnd,
   OplogEntry,
   ParsedSyncConfigSet,
   PersistedSyncConfigContent,
@@ -57,26 +56,24 @@ export class StorageDataHelpers {
     while (true) {
       let hasMore = false;
       for await (let chunk of this.storage!.getBucketDataBatch(checkpoint, [...remainingBuckets.values()], options)) {
-        if (isBatchEnd(chunk)) {
-          if (chunk.hasMore) {
-            hasMore = true;
-            break;
-          } else {
+        chunks.push(chunk);
+        if (chunk.chunkData.has_more) {
+          hasMore = true;
+          const r = remainingBuckets.get(chunk.chunkData.bucket)!;
+          remainingBuckets.set(chunk.chunkData.bucket, {
+            start: BigInt(chunk.chunkData.next_after),
+            bucket: chunk.chunkData.bucket,
+            source: r.source
+          });
+        } else {
+          remainingBuckets.delete(chunk.chunkData.bucket);
+        }
+        if (chunk.requestHasMore != null) {
+          if (!chunk.requestHasMore) {
             return chunks;
           }
-        } else {
-          chunks.push(chunk);
-          if (chunk.chunkData.has_more) {
-            hasMore = true;
-            const r = remainingBuckets.get(chunk.chunkData.bucket)!;
-            remainingBuckets.set(chunk.chunkData.bucket, {
-              start: BigInt(chunk.chunkData.next_after),
-              bucket: chunk.chunkData.bucket,
-              source: r.source
-            });
-          } else {
-            remainingBuckets.delete(chunk.chunkData.bucket);
-          }
+          hasMore = true;
+          break;
         }
       }
       if (!hasMore) {

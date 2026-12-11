@@ -19,14 +19,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           # check out full history. development packages need this for changesets
           fetch-depth: 0
       - name: Enable Corepack
         run: corepack enable
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.node-version'
           cache: pnpm
@@ -39,27 +39,26 @@ jobs:
 
       - name: Create Release Pull Request or Publish to npm
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@v2
         if: ${{ github.event_name == 'push' }}
         with:
           # This expects you to have a script called release which does a build for your packages and calls changeset publish
-          publish: pnpm release
+          publish-script: pnpm release
           # Also syncs the Cargo workspace version with @powersync/service-image
-          version: pnpm version-packages
-          createGithubReleases: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version-script: pnpm version-packages
+          create-github-releases: false
+          push-git-tags: false
 
       - name: Debug Outputs
         if: ${{ github.event_name == 'push' }}
         run: |
-          echo "Published Packages: ${{ steps.changesets.outputs.publishedPackages }}"
+          echo "Published Packages: ${{ steps.changesets.outputs.published-packages }}"
 
       - name: Create service version tag
         id: service_version_tag
         if: ${{ github.event_name == 'push' && steps.changesets.outputs.published == 'true' }}
         run: |
-          packages="${{ toJson(steps.changesets.outputs.publishedPackages) }}"
+          packages="${{ toJson(steps.changesets.outputs.published-packages) }}"
 
           set +e
           echo "$packages" | jq -e '[.[] | select(.name == "@powersync/service-core")] | length > 0' > /dev/null

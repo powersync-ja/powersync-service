@@ -429,7 +429,7 @@ export class MongoSyncBucketStorageV3 extends MongoSyncBucketStorage {
     checkpoint: MongoSyncBucketStorageCheckpoint,
     dataBuckets: storage.BucketDataRequest[],
     options?: storage.BucketDataBatchOptions
-  ): AsyncIterable<storage.SyncBucketDataChunk | storage.SyncBucketDataBatchEnd> {
+  ): AsyncIterable<storage.SyncBucketDataChunk> {
     return getBucketDataBatchV3(this.versionContext, checkpoint, dataBuckets, options);
   }
 
@@ -649,7 +649,7 @@ export async function* getBucketDataBatchV3(
   checkpoint: MongoSyncBucketStorageCheckpoint,
   dataBuckets: storage.BucketDataRequest[],
   options?: storage.BucketDataBatchOptions
-): AsyncIterable<storage.SyncBucketDataChunk | storage.SyncBucketDataBatchEnd> {
+): AsyncIterable<storage.SyncBucketDataChunk> {
   if (dataBuckets.length == 0) {
     return;
   }
@@ -742,7 +742,7 @@ export async function* getBucketDataBatchV3(
     let currentChunk: utils.SyncBucketData | null = null;
     let targetOp: InternalOpId | null = null;
     let seenBuckets = new Set<string>();
-    const batchHasMore = hasMore;
+    const requestHasMore = hasMore;
 
     for (const doc of docs) {
       const bucket = doc._id.b;
@@ -793,14 +793,7 @@ export async function* getBucketDataBatchV3(
       currentChunkSizeBytes += doc.size;
     }
 
-    if (currentChunk != null) {
-      const yieldChunk = currentChunk;
-      // The last chunk may contain more data that was cut in this batch.
-      yieldChunk.has_more = batchHasMore;
-      yield { chunkData: yieldChunk, targetOp };
-    }
-
-    if (!batchHasMore) {
+    if (!requestHasMore) {
       for (const bucket of bucketMap.keys()) {
         if (!seenBuckets.has(bucket)) {
           // We processed everything for this definition group, but this bucket had no data in the batch.
@@ -821,9 +814,16 @@ export async function* getBucketDataBatchV3(
     }
 
     if (currentChunk != null) {
+      const yieldChunk = currentChunk;
+      // The last chunk may contain more data that was cut in this batch.
+      yieldChunk.has_more = requestHasMore;
+      yield {
+        chunkData: yieldChunk,
+        targetOp,
+        requestHasMore: requestHasMore || hasLaterDefinitionGroups
+      };
       // We yielded data in this group (aside from empty buckets).
       // Return to the caller to allow them to process it before continuing to the next group.
-      yield { hasMore: batchHasMore || hasLaterDefinitionGroups };
       break;
     } else {
       // No data in this definition group - continue in the next group.
