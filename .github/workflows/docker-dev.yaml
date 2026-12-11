@@ -4,8 +4,7 @@ name: Development Image Release
 
 on: workflow_dispatch
 
-# No concurrency group: each run publishes its own timestamped version, and a group would cancel pending runs while
-# others wait for approval.
+# No concurrency group: each run publishes its own timestamped version.
 
 permissions:
   contents: read
@@ -78,8 +77,8 @@ jobs:
           name: source-patch
           path: ${{ runner.temp }}/source.patch
           if-no-files-found: error
-          # Keeps the changes until the build jobs are approved.
-          retention-days: 7
+          # Only needed by the build jobs, or when re-running failed jobs.
+          retention-days: 1
           overwrite: true
 
   build:

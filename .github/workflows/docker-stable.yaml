@@ -11,7 +11,6 @@ jobs:
   release-docker-image:
     name: Promote powersync-service Docker image to stable
     runs-on: ubuntu-latest
-    environment: dockerhub
     permissions:
       contents: read
       # Docker Hub OIDC login

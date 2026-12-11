@@ -5,8 +5,8 @@
 # with docker buildx imagetools.
 # This follows https://docs.docker.com/build/ci/github-actions/multi-platform/#distribute-build-across-multiple-runners.
 #
-# The build and merge jobs all run in the dockerhub environment. The build jobs wait for approval together, then the
-# merge job waits for a second approval.
+# Docker Hub only issues a token to the calling workflows and refs that its OIDC connection rules allow. The rules match
+# workflow_ref in the subject claim, which the repository's OIDC subject template includes.
 name: Docker Image Build
 
 on:
@@ -32,7 +32,6 @@ jobs:
   build:
     name: Build ${{ matrix.platform }} image
     runs-on: ${{ matrix.runner }}
-    environment: dockerhub
     permissions:
       contents: read
       # Docker Hub OIDC login
@@ -124,15 +123,14 @@ jobs:
           name: docker-digests-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
-          # Keeps the digests until the merge job is approved.
-          retention-days: 7
+          # Only needed by the merge job, or when re-running failed jobs.
+          retention-days: 1
           # Allows re-running failed jobs.
           overwrite: true
 
   merge:
     name: Merge and tag image
     runs-on: ubuntu-latest
-    environment: dockerhub
     needs: build
     permissions:
       contents: read

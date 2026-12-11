@@ -119,4 +119,4 @@ gh workflow run docker-next.yaml --ref v1.21.0
 
 The development and next workflows build each platform on a native runner and push the platform images to Docker Hub by digest. A final merge job combines them into one image and adds the tags.
 
-The build and merge jobs run in the `dockerhub` environment, which requires approval for each job. A run therefore needs two approvals: one once the version is resolved, which covers both platform builds, and one for the merge job once the builds complete. Nothing is tagged until the merge is approved, and rejecting it leaves only untagged platform images in Docker Hub. The stable workflow only re-tags existing images, so it needs a single approval when it starts.
+The workflows log in to Docker Hub with OIDC. The repository's OIDC subject template is `repo, workflow_ref`, and the Docker Hub OIDC connection only issues a token to the workflows and refs its rules allow, for example `docker-next.yaml` on a `v*` tag. An Actions policy limits who can dispatch the release workflows.
