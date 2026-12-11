@@ -1,5 +1,16 @@
 # @powersync/lib-service-mongodb
 
+## 0.7.0
+
+### Minor Changes
+
+- e4f7204: Update mongodb driver to 7.10.0.
+
+### Patch Changes
+
+- Updated dependencies [e4f7204]
+  - @powersync/lib-services-framework@0.10.9
+
 ## 0.6.39
 
 ### Patch Changes

@@ -1,5 +1,24 @@
 # @powersync/service-core
 
+## 1.32.0
+
+### Minor Changes
+
+- 4d8334d: Add `/api/admin/v1/validate-token` endpoint, which checks a client token and returns why it's rejected.
+- e4f7204: Update mongodb driver to 7.10.0.
+
+### Patch Changes
+
+- e72e251: Restructure http response batching, which can reduce the number of individual HTTP 2 frames.
+- 4fe0c64: Bump Node.js to 24.24.0 and Alpine base image to 3.25.
+- adbe85a: Coordinate MongoDB snapshot and change stream fetch sizes with the storage replication batch profile, requesting twice the storage input row-count target per source fetch.
+- Updated dependencies [4d8334d]
+- Updated dependencies [e4f7204]
+  - @powersync/service-types@0.22.0
+  - @powersync/service-rsocket-router@0.3.4
+  - @powersync/service-sync-rules@0.45.4
+  - @powersync/lib-services-framework@0.10.9
+
 ## 1.31.1
 
 ## 1.31.0
