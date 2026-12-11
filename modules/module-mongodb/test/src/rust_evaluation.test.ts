@@ -11,6 +11,7 @@ import { env } from './env.js';
 import { INITIALIZED_MONGO_STORAGE_FACTORY } from './util.js';
 
 const SYNC_CONFIG = /* yaml */ `
+  # sync config fixture.
   config:
     edition: 3
   streams:
