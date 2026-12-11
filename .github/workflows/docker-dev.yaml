@@ -86,6 +86,10 @@ jobs:
     name: Build and Release powersync-service Docker Image
     needs: prepare
     uses: ./.github/workflows/docker-build.yaml
+    permissions:
+      contents: read
+      # Docker Hub OIDC login in the reusable workflow
+      id-token: write
     secrets: inherit
     with:
       version: ${{ needs.prepare.outputs.version }}
