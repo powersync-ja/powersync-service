@@ -105,11 +105,11 @@ Merging a PR with changeset files will automatically create a release PR. Mergin
 
 Docker images are published to Docker Hub by manually triggering these GitHub Actions. The image version is extracted from the `./service/package.json` `version` field.
 
-| Workflow                    | Run against                      | Tags                                                       |
-| --------------------------- | -------------------------------- | ---------------------------------------------------------- |
-| `Development Image Release` | Allowed branch with changesets   | `{version}-dev-{timestamp}`                                |
-| `Docker Next Release`       | A release tag, e.g. `v1.21.0`    | `1.21.0-next`, `1.21-next`, `1-next`                       |
-| `Docker Stable Release`     | A release tag already on `next`  | `1.21.0`, `1.21`, `1`, `latest` (promotes the next image)  |
+| Workflow                    | Run against                     | Tags                                                      |
+| --------------------------- | ------------------------------- | --------------------------------------------------------- |
+| `Development Image Release` | Allowed branch with changesets  | `{version}-dev-{timestamp}`                               |
+| `Docker Next Release`       | A release tag, e.g. `v1.21.0`   | `1.21.0-next`, `1.21-next`, `1-next`                      |
+| `Docker Stable Release`     | A release tag already on `next` | `1.21.0`, `1.21`, `1`, `latest` (promotes the next image) |
 
 For example:
 
