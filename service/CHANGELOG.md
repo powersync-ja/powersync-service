@@ -1,5 +1,34 @@
 # @powersync/service-image
 
+## 1.32.0
+
+### Minor Changes
+
+- 314a4e4: MongoDB replication: Prefetch one raw MongoDB change stream batch while processing the current batch to overlap source reads with replication work.
+
+### Patch Changes
+
+- 4fe0c64: Bump Node.js to 24.24.0 and Alpine base image to 3.25.
+- 5254ba1: Implement workaround for NODE-8026 MongoDB driver bug.
+- Updated dependencies [4d8334d]
+- Updated dependencies [e72e251]
+- Updated dependencies [4fe0c64]
+- Updated dependencies [adbe85a]
+- Updated dependencies [314a4e4]
+- Updated dependencies [e4f7204]
+- Updated dependencies [5254ba1]
+  - @powersync/service-core@1.32.0
+  - @powersync/service-module-mongodb@0.24.0
+  - @powersync/service-module-mongodb-storage@0.28.0
+  - @powersync/service-module-postgres-storage@0.19.14
+  - @powersync/service-rsocket-router@0.3.4
+  - @powersync/service-module-convex@0.4.14
+  - @powersync/lib-services-framework@0.10.9
+  - @powersync/service-module-core@0.3.9
+  - @powersync/service-module-mssql@0.10.15
+  - @powersync/service-module-mysql@0.16.15
+  - @powersync/service-module-postgres@0.23.14
+
 ## 1.31.1
 
 ### Patch Changes

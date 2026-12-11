@@ -1,5 +1,11 @@
 # @powersync/service-types
 
+## 0.22.0
+
+### Minor Changes
+
+- 4d8334d: Add `/api/admin/v1/validate-token` endpoint, which checks a client token and returns why it's rejected.
+
 ## 0.21.0
 
 ### Minor Changes

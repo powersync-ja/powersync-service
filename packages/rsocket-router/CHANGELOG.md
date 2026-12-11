@@ -1,5 +1,13 @@
 # @powersync/service-rsocket-router
 
+## 0.3.4
+
+### Patch Changes
+
+- e4f7204: Update mongodb driver to 7.10.0.
+- Updated dependencies [e4f7204]
+  - @powersync/lib-services-framework@0.10.9
+
 ## 0.3.3
 
 ### Patch Changes

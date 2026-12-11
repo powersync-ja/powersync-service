@@ -1,5 +1,27 @@
 # @powersync/service-module-mongodb
 
+## 0.24.0
+
+### Minor Changes
+
+- 314a4e4: MongoDB replication: Prefetch one raw MongoDB change stream batch while processing the current batch to overlap source reads with replication work.
+- e4f7204: Update mongodb driver to 7.10.0.
+
+### Patch Changes
+
+- e72e251: Restructure http response batching, which can reduce the number of individual HTTP 2 frames.
+- adbe85a: Coordinate MongoDB snapshot and change stream fetch sizes with the storage replication batch profile, requesting twice the storage input row-count target per source fetch.
+- Updated dependencies [4d8334d]
+- Updated dependencies [e72e251]
+- Updated dependencies [4fe0c64]
+- Updated dependencies [adbe85a]
+- Updated dependencies [e4f7204]
+  - @powersync/service-core@1.32.0
+  - @powersync/service-types@0.22.0
+  - @powersync/lib-service-mongodb@0.7.0
+  - @powersync/service-sync-rules@0.45.4
+  - @powersync/lib-services-framework@0.10.9
+
 ## 0.23.0
 
 ### Minor Changes
