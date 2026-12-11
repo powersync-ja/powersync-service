@@ -24,6 +24,11 @@ on:
         description: Name of an artifact containing source.patch, applied to the checkout before building
         type: string
         required: false
+    secrets:
+      DOCKERHUB_OIDC_CONNECTIONID:
+        required: true
+      DOCKERHUB_USERNAME:
+        required: true
 
 permissions:
   contents: read

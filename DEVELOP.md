@@ -107,7 +107,7 @@ Docker images are published to Docker Hub by manually triggering these GitHub Ac
 
 | Workflow                    | Run against                      | Tags                                                       |
 | --------------------------- | -------------------------------- | ---------------------------------------------------------- |
-| `Development Image Release` | Any branch with changesets       | `{version}-dev-{timestamp}`                                |
+| `Development Image Release` | Allowed branch with changesets   | `{version}-dev-{timestamp}`                                |
 | `Docker Next Release`       | A release tag, e.g. `v1.21.0`    | `1.21.0-next`, `1.21-next`, `1-next`                       |
 | `Docker Stable Release`     | A release tag already on `next`  | `1.21.0`, `1.21`, `1`, `latest` (promotes the next image)  |
 
@@ -119,4 +119,6 @@ gh workflow run docker-next.yaml --ref v1.21.0
 
 The development and next workflows build each platform on a native runner and push the platform images to Docker Hub by digest. A final merge job combines them into one image and adds the tags.
 
-The workflows log in to Docker Hub with OIDC. The repository's OIDC subject template is `repo, workflow_ref`, and the Docker Hub OIDC connection only issues a token to the workflows and refs its rules allow, for example `docker-next.yaml` on a `v*` tag. An Actions policy limits who can dispatch the release workflows.
+The workflows log in to Docker Hub with OIDC. The repository's OIDC subject template is `repo, workflow_ref`, and the Docker Hub OIDC connection only issues a token to the workflows and refs its rules allow, for example `docker-next.yaml` on a `v*` tag. Development images can only be published from branches that a Docker Hub rule allows; on other branches the login fails. An Actions policy limits who can dispatch these workflows.
+
+The `DOCKERHUB_TOKEN` repository secret is a read-only Docker Hub token. The test and benchmark workflows use it only to log in for higher pull rate limits, and it cannot publish images.

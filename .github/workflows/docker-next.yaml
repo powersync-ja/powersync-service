@@ -58,7 +58,9 @@ jobs:
       contents: read
       # Docker Hub OIDC login in the reusable workflow
       id-token: write
-    secrets: inherit
+    secrets:
+      DOCKERHUB_OIDC_CONNECTIONID: ${{ secrets.DOCKERHUB_OIDC_CONNECTIONID }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
     with:
       version: ${{ needs.prepare.outputs.version }}
       tags: |
