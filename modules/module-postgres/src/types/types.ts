@@ -9,6 +9,7 @@ export const baseUri = lib_postgres.baseUri;
 export interface NormalizedPostgresConnectionConfig extends lib_postgres.NormalizedBasePostgresConnectionConfig {
   snapshot_socket_timeout_ms?: number | undefined;
   slot_failover?: boolean | undefined;
+  replica_identity_full_use_primary_key?: boolean | undefined;
 }
 export const POSTGRES_CONNECTION_TYPE = lib_postgres.POSTGRES_CONNECTION_TYPE;
 
@@ -36,7 +37,25 @@ export const PostgresConnectionConfig = service_types.configFile.DataSourceConfi
      *
      * @see {@link https://www.postgresql.org/docs/current/logical-replication-failover.html}
      */
-    slot_failover: t.boolean.optional()
+    slot_failover: t.boolean.optional(),
+    /**
+     * Whether to use the primary key columns as the replica id for tables with
+     * `REPLICA IDENTITY FULL` that have a primary key.
+     *
+     * By default, `REPLICA IDENTITY FULL` uses all columns as the replica id, so any column
+     * change (add, drop, rename, retype) changes the replica id and triggers a full re-snapshot
+     * of the table, and every UPDATE is replicated as a delete+insert pair. When enabled and the
+     * table has a primary key, the primary key is used as the replica id instead while still
+     * receiving complete rows from Postgres, avoiding both issues.
+     *
+     * Tables without a primary key are unaffected. Note that if the primary key of such a table
+     * is changed while streaming, the change is only detected when Postgres sends a new relation
+     * message, which may require manual intervention to fully recover.
+     *
+     * Enabling this on an existing deployment changes the replica id of affected tables, so each
+     * `REPLICA IDENTITY FULL` table with a primary key is re-snapshotted once.
+     */
+    replica_identity_full_use_primary_key: t.boolean.optional()
   })
 );
 
@@ -69,7 +88,8 @@ export function normalizeConnectionConfig(options: PostgresConnectionConfig) {
     ...lib_postgres.normalizeConnectionConfig(options),
     snapshot_socket_timeout_ms: lib_postgres.parseConnectTimeout(options.snapshot_socket_timeout, undefined),
     heartbeat_interval_seconds: normalizeHeartbeatInterval(options.heartbeat_interval_seconds),
-    slot_failover: options.slot_failover ?? false
+    slot_failover: options.slot_failover ?? false,
+    replica_identity_full_use_primary_key: options.replica_identity_full_use_primary_key ?? false
   } satisfies NormalizedPostgresConnectionConfig & { heartbeat_interval_seconds: number };
 }
 
