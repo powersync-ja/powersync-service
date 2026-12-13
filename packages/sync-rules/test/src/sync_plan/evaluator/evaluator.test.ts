@@ -1101,6 +1101,86 @@ streams:
     }
   );
 
+  syncTest('three-way intersection', async ({ sync }) => {
+    const desc = sync.prepareSyncStreams(`
+config:
+  edition: 3
+
+streams:
+  stream:
+    query: SELECT a.* FROM a, b WHERE a.c1 = subscription.parameter('x') AND a.c1 = b.c1 AND a.c1 = b.c2 AND b.u = auth.user_id()
+`);
+    const { querier, errors } = desc.getBucketParameterQuerier({
+      globalParameters: requestParameters({ sub: 'u1' }),
+      hasDefaultStreams: false,
+      streams: {
+        stream: [{ priorityOverride: null, opaque_id: 0, parameters: { x: 'V' } }]
+      }
+    });
+    expect(errors).toStrictEqual([]);
+
+    const dynamicBuckets = await querier.queryDynamicBucketDescriptions({
+      getParameterSets: function (lookups: ScopedParameterLookup[]): Promise<ParameterLookupRows[]> {
+        expect(lookups).toStrictEqual([expect.objectContaining({ values: ['lookup', '0', 'u1'] })]);
+
+        return Promise.resolve([
+          {
+            lookup: lookups[0],
+            rows: [
+              // {id: '1', c1: 'V', c2: 'W', u: 'u1'}
+              { '0': 'V', '1': 'W' },
+              // {id: '2', c1: 'Z', c2: 'V', u: 'u1'}
+              { '0': 'Z', '1': 'V' }
+            ]
+          } satisfies ParameterLookupRows
+        ]);
+      }
+    });
+
+    // Because no parameter row has c1 == c2, the bucket set should be empty.
+    expect(dynamicBuckets).toStrictEqual([]);
+  });
+
+  syncTest('intersection with request value keeps row provenance', async ({ sync }) => {
+    const desc = sync.prepareSyncStreams(`
+config:
+  edition: 3
+
+streams:
+  stream:
+    query: SELECT a.* FROM a, b WHERE a.c1 = subscription.parameter('x') AND a.c1 = b.c1 AND a.c2 = b.c2 AND b.u = auth.user_id()
+`);
+    const { querier, errors } = desc.getBucketParameterQuerier({
+      globalParameters: requestParameters({ sub: 'u1' }),
+      hasDefaultStreams: false,
+      streams: {
+        stream: [{ priorityOverride: null, opaque_id: 0, parameters: { x: 'V' } }]
+      }
+    });
+    expect(errors).toStrictEqual([]);
+
+    const dynamicBuckets = await querier.queryDynamicBucketDescriptions({
+      getParameterSets: function (lookups: ScopedParameterLookup[]): Promise<ParameterLookupRows[]> {
+        expect(lookups).toStrictEqual([expect.objectContaining({ values: ['lookup', '0', 'u1'] })]);
+
+        return Promise.resolve([
+          {
+            lookup: lookups[0],
+            rows: [
+              // {id: '1', c1: 'V', c2: 'P', u: 'u1'}
+              { '0': 'V', '1': 'P' },
+              // {id: '2', c1: 'Z', c2: 'Q', u: 'u1'}
+              { '0': 'Z', '1': 'Q' }
+            ]
+          } satisfies ParameterLookupRows
+        ]);
+      }
+    });
+
+    // c2 = 'Q' comes from a row with c1 = 'Z', so it must not be combined with c1 = 'V'.
+    expect(dynamicBuckets.map((b) => b.bucket)).toStrictEqual(['stream|0["P","V"]']);
+  });
+
   syncTest('multiple IN operators', ({ sync }) => {
     const desc = sync.prepareSyncStreams(`
 config:
