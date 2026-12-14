@@ -33,7 +33,6 @@ import {
   storage,
   utils
 } from '@powersync/service-core';
-import * as timers from 'node:timers/promises';
 import { mongoTableId } from '../../utils/util.js';
 import { PersistedBatch } from './common/PersistedBatch.js';
 import { LoadedSourceRecord, SourceRecordStore } from './common/SourceRecordStore.js';
@@ -668,9 +667,6 @@ export abstract class MongoBucketBatch
           } else {
             this.logger.warn('Transaction error', e as Error);
           }
-          const delay = Math.random() * 50;
-          using _ = tracer.span('storage', 'retry_delay');
-          await timers.setTimeout(delay);
           throw e;
         }
       },

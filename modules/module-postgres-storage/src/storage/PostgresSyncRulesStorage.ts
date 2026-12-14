@@ -502,7 +502,7 @@ export class PostgresSyncRulesStorage
       // If batchRowCount == batchRowLimit, we don't actually know whether there is more data,
       // but it is safe to return true in that case.
       yieldChunk.has_more = batchRowCount >= batchRowLimit;
-      yield { chunkData: yieldChunk, targetOp: targetOp };
+      yield { chunkData: yieldChunk, targetOp: targetOp, requestHasMore: yieldChunk.has_more };
       targetOp = null;
     }
   }

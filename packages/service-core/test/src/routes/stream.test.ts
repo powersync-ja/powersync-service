@@ -332,7 +332,6 @@ bucket_definitions:
             },
             targetOp: null
           };
-          yield { hasMore: true };
         }
       } as Partial<SyncRulesBucketStorage>;
       const serviceContext = mockServiceContext(storage);

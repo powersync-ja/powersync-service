@@ -52,9 +52,9 @@ export class VersionedPowerSyncMongoV3 extends BaseVersionedPowerSyncMongo {
       },
       {
         partialFilterExpression: { pending_delete: { $exists: true } },
-        name: 'pending_delete',
-        session
-      }
+        name: 'pending_delete'
+      },
+      { session }
     );
   }
 
@@ -144,7 +144,8 @@ export class VersionedPowerSyncMongoV3 extends BaseVersionedPowerSyncMongo {
       },
       {
         name: 'source_lookup'
-      }
+      },
+      {}
     );
     await sourceTables.createIndex(
       {
@@ -153,13 +154,15 @@ export class VersionedPowerSyncMongoV3 extends BaseVersionedPowerSyncMongo {
       {
         partialFilterExpression: { latest_pending_delete: { $exists: true } },
         name: 'latest_pending_delete'
-      }
+      },
+      {}
     );
     await bucketState.createIndex(
       {
         last_op: 1
       },
-      { name: 'bucket_updates', unique: true }
+      { name: 'bucket_updates', unique: true },
+      {}
     );
     // V3 workers claim only buckets that have reached their scheduled check
     // time, keeping scheduled scans proportional to pending work.
@@ -168,7 +171,8 @@ export class VersionedPowerSyncMongoV3 extends BaseVersionedPowerSyncMongo {
       {
         name: 'next_compact_check',
         partialFilterExpression: { next_compact_check: { $exists: true } }
-      }
+      },
+      {}
     );
   }
 

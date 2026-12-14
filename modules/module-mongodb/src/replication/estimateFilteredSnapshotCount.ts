@@ -38,7 +38,7 @@ export async function estimateFilteredSnapshotCount(options: {
     return await collection.countDocuments(filter, {
       collation: { locale: 'simple' },
       readConcern: 'majority',
-      timeoutMS: COUNT_TIMEOUT_MS,
+      maxTimeMS: COUNT_TIMEOUT_MS,
       signal
     });
   } catch (error) {
@@ -48,7 +48,13 @@ export async function estimateFilteredSnapshotCount(options: {
 
   const sampleStartedAt = performance.now();
   try {
-    const metadataOptions = { timeoutMS: COUNT_TIMEOUT_MS, signal };
+    const metadataOptions: mongo.EstimatedDocumentCountOptions & {
+      // The signal is propagated, but missing from the type definition.
+      signal?: AbortSignal;
+    } = {
+      maxTimeMS: COUNT_TIMEOUT_MS,
+      signal
+    };
     const totalCount = await collection.estimatedDocumentCount(metadataOptions);
     signal.throwIfAborted();
     if (totalCount <= 0) {
@@ -75,7 +81,7 @@ export async function estimateFilteredSnapshotCount(options: {
       {
         collation: { locale: 'simple' },
         readConcern: 'majority',
-        timeoutMS: remainingTimeMS,
+        maxTimeMS: remainingTimeMS,
         signal,
         allowDiskUse: false
       }

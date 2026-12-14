@@ -19,7 +19,8 @@ export const up: migrations.PowerSyncMigrationFunction = async (context) => {
         // checkpoints leave it unset. This keeps the index limited to the
         // documents the compact job's retention delete scans.
         partialFilterExpression: { checkpoint_requested_at: { $exists: true } }
-      }
+      },
+      {}
     );
     await db.custom_write_checkpoints.createIndex(
       {
@@ -28,7 +29,8 @@ export const up: migrations.PowerSyncMigrationFunction = async (context) => {
       {
         name: 'checkpoint_requested_at',
         partialFilterExpression: { checkpoint_requested_at: { $exists: true } }
-      }
+      },
+      {}
     );
   } finally {
     await db.client.close();
