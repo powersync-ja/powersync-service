@@ -4,6 +4,7 @@ import { hrtime } from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import winston from 'winston';
 import { MetricsEngine } from '../metrics/MetricsEngine.js';
+import type { MigrationGuard } from '../migrations/PowerSyncMigrationManager.js';
 import * as storage from '../storage/storage-index.js';
 import { StorageEngine } from '../storage/storage-index.js';
 import { assertAcceptedSyncConfig, SyncConfigEngine, SyncConfigResultStatus } from '../system/SyncConfigEngine.js';
@@ -30,6 +31,7 @@ export interface AbstractReplicatorOptions {
   id: string;
   storageEngine: StorageEngine;
   metricsEngine: MetricsEngine;
+  migrations: MigrationGuard;
   configuration: Pick<ResolvedPowerSyncConfig, 'sync_rules' | 'connections'>;
   /**
    * Context-owned admission engine shared with diagnostics; jobs use storage-owned parsed configs.
@@ -180,6 +182,7 @@ export abstract class AbstractReplicator<T extends AbstractReplicationJob = Abst
           await this.storage.restartReplication(active.replicationStream.replicationStreamId);
         }
       } else {
+        // A migration error exits file-based startup. The runner applies pending migrations on restart when enabled.
         const { lock } = await this.storage.configureSyncRules({
           config: result.compiled,
           lock: true,
@@ -239,7 +242,7 @@ export abstract class AbstractReplicator<T extends AbstractReplicationJob = Abst
       return { replicationJobStarted: false };
     }
 
-    let configuredLock = options?.configuredLock;
+    const configuredLock = options?.configuredLock;
     let replicationJobStarted = false;
 
     const existingJobs = new Map<string, T>(this.replicationJobs.entries());
@@ -279,6 +282,24 @@ export abstract class AbstractReplicator<T extends AbstractReplicationJob = Abst
       } else {
         // New sync config was found (or resume after restart)
         streamsToStart.push(replicationStream);
+      }
+    }
+
+    if (streamsToStart.length > 0) {
+      try {
+        /*
+         * Storage can be dropped or rolled back after startup. Recheck before admitting new jobs.
+         * This is mainly catered for development scenarios where users might want to clean the DB
+         * before testing new sync config.
+         */
+        await this.options.migrations.ensureMigrations();
+      } catch (error) {
+        this.logger.error('Cannot start replication jobs because of storage migrations', error);
+        streamsToStart.length = 0;
+        // A config submitted at startup may already hold a lock that no job will take over.
+        await configuredLock?.release().catch((error) => {
+          this.logger.warn('Failed to release the replication lock acquired during startup', error);
+        });
       }
     }
 

@@ -12,6 +12,18 @@ The stream worker creates a `ReplicationEngine` and registers it with the servic
 
 When the service lifecycle starts, `ReplicationEngine.start()` starts every registered replicator. Setup that is specific to running replication belongs in the replicator's `start()` method; connection checks call `testConnection()` without starting replication.
 
+The bucket storage factory checks migration history when deploying a sync config, including file-based startup and manual reprocess writes. Manual reprocess requests also check before reading the existing configs so missing tables or collections produce an actionable error. The replication worker checks before acquiring job locks, including for jobs that resume stored work or process a replacement stream recorded after source history loss.
+
+At startup, the worker checks migrations before configuring a valid file-based sync config. A failed check exits the replication process. If the container restarts with automatic migrations enabled, the runner applies pending migrations before starting replication. With automatic migrations disabled, run `migrate up` with the service configuration before restarting the worker. During refresh, a failed check blocks new jobs while heartbeats and cleanup continue.
+
+- `PSYNC_S1007` lists pending migrations that `migrate up` can apply.
+- `PSYNC_S1008` means the service could not read or verify migration history. Check the service logs, storage connectivity, and read permissions.
+- `PSYNC_S1009` means the migration history is inconsistent with this PowerSync version. Check that the data and migration history came from the same backup and are compatible with the running version.
+
+Runtime storage credentials need read access to the MongoDB `migrations` collection or PostgreSQL `powersync.migrations` table, including when a separate role runs migrations.
+
+For an intentional storage reset, stop the API and replication worker before dropping storage, then apply migrations before deploying a sync config. A migration check can detect a completed drop, but a drop can still race with storage writes already in progress.
+
 ## Replicator Loop
 
 An `AbstractReplicator` is responsible for source-level orchestration. It does not apply individual source rows itself. Instead, it:

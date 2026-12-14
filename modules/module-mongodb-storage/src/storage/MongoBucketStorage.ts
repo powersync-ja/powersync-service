@@ -52,7 +52,7 @@ import { ObjectStorageUsage } from './implementation/v3/object-storage/ObjectSto
 import { VersionedPowerSyncMongoV3 } from './implementation/v3/VersionedPowerSyncMongoV3.js';
 import { ReplicationStreamDocumentV3, SyncConfigDefinition, SyncRuleConfigStateV3 } from './storage-index.js';
 
-export interface MongoBucketStorageOptions {
+export interface MongoBucketStorageOptions extends storage.BucketStorageFactoryOptions {
   /** Coordinated replication limits. Default: medium. */
   replicationBatchSize?: MongoReplicationBatchSize;
   checksumOptions?: Omit<MongoChecksumOptions, 'storageConfig'>;
@@ -82,7 +82,7 @@ export interface MongoBucketStorageOptions {
   supportsMultipleSyncConfigs?: boolean;
 }
 
-export class MongoBucketStorage extends storage.BucketStorageFactory {
+export class MongoBucketStorage extends storage.BucketStorageFactory<MongoPersistedReplicationStream> {
   [DO_NOT_LOG] = true;
 
   private readonly client: mongo.MongoClient;
@@ -119,7 +119,7 @@ export class MongoBucketStorage extends storage.BucketStorageFactory {
     db: PowerSyncMongo,
     private options: MongoBucketStorageOptions
   ) {
-    super();
+    super(options);
     this.replicationBatchLimits =
       REPLICATION_BATCH_LIMITS[options.replicationBatchSize ?? DEFAULT_REPLICATION_BATCH_SIZE];
     this.chunkCompactionConcurrency = normalizeChunkCompactionConcurrency(
@@ -204,7 +204,7 @@ export class MongoBucketStorage extends storage.BucketStorageFactory {
   }
 
   async restartReplication(replicationStreamId: number) {
-    await this.withTransaction(async (session) => {
+    const changed = await this.withTransaction(async (session) => {
       const next = await this.getDeployingSyncConfigInternal(session);
       const active = await this.getActiveSyncConfigInternal(session);
 
@@ -236,9 +236,13 @@ export class MongoBucketStorage extends storage.BucketStorageFactory {
         await this.errorActiveStreamForReplacement(active, session);
       } else {
         // replicationStreamId does not match the ACTIVE or PROCESSING streams - no-op.
+        return false;
       }
+      return true;
     });
-    await this.db.notifyCheckpoint();
+    if (changed) {
+      await this.db.notifyCheckpoint();
+    }
   }
 
   /**
@@ -587,7 +591,7 @@ export class MongoBucketStorage extends storage.BucketStorageFactory {
     return stream;
   }
 
-  async updateSyncRules(options: storage.UpdateSyncRulesOptions): Promise<MongoPersistedReplicationStream> {
+  protected async persistSyncConfig(options: storage.UpdateSyncRulesOptions): Promise<MongoPersistedReplicationStream> {
     let rules: MongoPersistedReplicationStream | undefined;
     await this.withTransaction(async (session) => {
       rules = await this.updateSyncRulesInTransaction(options, session);

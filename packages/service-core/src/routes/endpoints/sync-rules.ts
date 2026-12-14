@@ -140,6 +140,8 @@ export const reprocessSyncRules = routeDefinition({
   validator: schema.createTsCodecValidator(ReprocessSyncRulesRequest),
   handler: async (payload) => {
     const service_context = payload.context.service_context;
+    // Report missing migrations before reading the configs needed to build the replacement.
+    await service_context.migrations.ensureMigrations();
     const {
       storageEngine: { activeBucketStorage }
     } = service_context;
