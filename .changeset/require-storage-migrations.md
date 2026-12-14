@@ -1,5 +1,6 @@
 ---
 '@powersync/service-core': patch
+'@powersync/service-image': patch
 '@powersync/lib-services-framework': patch
 '@powersync/service-errors': patch
 '@powersync/service-module-mongodb-storage': patch
