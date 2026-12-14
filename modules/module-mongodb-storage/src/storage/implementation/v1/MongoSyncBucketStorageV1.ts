@@ -493,11 +493,11 @@ export async function* getBucketDataBatchV1(
     }
   ) as unknown as mongo.FindCursor<Buffer>;
 
-  let { data, hasMore: batchHasMore } = await readSingleBatch(cursor).catch((e) => {
+  let { data, hasMore: requestHasMore } = await readSingleBatch(cursor).catch((e) => {
     throw lib_mongo.mapQueryError(e, 'while reading bucket data');
   });
   if (data.length == batchLimit) {
-    batchHasMore = true;
+    requestHasMore = true;
   }
 
   let chunkSizeBytes = 0;
@@ -555,8 +555,8 @@ export async function* getBucketDataBatchV1(
 
   if (currentChunk != null) {
     const yieldChunk = currentChunk;
-    yieldChunk.has_more = batchHasMore;
-    yield { chunkData: yieldChunk, targetOp: targetOp };
+    yieldChunk.has_more = requestHasMore;
+    yield { chunkData: yieldChunk, targetOp: targetOp, requestHasMore: requestHasMore };
   }
 }
 

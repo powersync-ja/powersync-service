@@ -355,7 +355,7 @@ export class MongoBucketStorage extends storage.BucketStorageFactory<MongoPersis
         state: storage.SyncRuleState.ACTIVE,
         storage_version: storageVersion
       },
-      { session, sort: { _id: -1 }, limit: 1 }
+      { session, sort: { _id: -1 } }
     );
     if (active != null) {
       const existingConfigDocs = await this.loadSyncConfigDefinitions(versioned, active, session);
@@ -778,7 +778,7 @@ export class MongoBucketStorage extends storage.BucketStorageFactory<MongoPersis
       {
         state: { $in: [storage.SyncRuleState.ACTIVE, storage.SyncRuleState.ERRORED] }
       },
-      { session, sort: { _id: -1 }, limit: 1 }
+      { session, sort: { _id: -1 } }
     );
 
     return this.resolvedSyncConfigFromDoc(
@@ -844,7 +844,7 @@ export class MongoBucketStorage extends storage.BucketStorageFactory<MongoPersis
       {
         $or: [{ state: storage.SyncRuleState.PROCESSING }, { 'sync_configs.state': storage.SyncRuleState.PROCESSING }]
       },
-      { session, sort: { _id: -1 }, limit: 1 }
+      { session, sort: { _id: -1 } }
     );
 
     return this.resolvedSyncConfigFromDoc(doc, [storage.SyncRuleState.PROCESSING], {}, session);

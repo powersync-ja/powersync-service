@@ -42,7 +42,7 @@ export async function* tokenStream(
   token: { exp: number },
   signal: AbortSignal,
   options?: Partial<TokenStreamOptions>
-): AsyncGenerator<util.StreamingSyncKeepalive> {
+): AsyncGenerator<util.StreamingSyncBatch> {
   const resolved_options: TokenStreamOptions = {
     ...DEFAULT_TOKEN_STREAM_OPTIONS,
     ...(options ?? {})
@@ -63,7 +63,7 @@ export async function* tokenStream(
     if (first_expire_test && token_expires_in > 0) {
       first_expire_test = false;
     } else {
-      yield { token_expires_in: token_expires_in };
+      yield [{ token_expires_in: token_expires_in }];
       if (token_expires_in == 0) {
         return;
       }
@@ -94,46 +94,33 @@ export function syncLineToBson(line: string | Record<string, any>): Buffer {
   }
 }
 
-export async function* bsonLines(iterator: AsyncIterable<string | null | Record<string, any>>): AsyncGenerator<Buffer> {
-  for await (let line of iterator) {
-    if (line == null) {
-      // Empty value just to flush iterator memory
-      continue;
-    } else {
-      yield syncLineToBson(line);
-    }
-  }
-}
-
-export async function* ndjson(iterator: AsyncIterable<string | null | Record<string, any>>): AsyncGenerator<string> {
-  for await (let data of iterator) {
-    if (data == null) {
-      // Empty value to flush iterator memory
-      continue;
-    } else if (typeof data == 'string') {
-      // Pre-serialized value
-      yield data + '\n';
-    } else {
-      yield JSON.stringify(data) + '\n';
-    }
-  }
-}
-
-export async function* transformToBytesTracked(
-  iterator: AsyncIterable<string | Buffer>,
-  tracker: RequestTracker
+/** Encode and track whole batches in one transport iterator, preserving batch boundaries. */
+export async function* encodeSyncStream(
+  iterator: AsyncIterable<util.StreamingSyncBatch>,
+  options: { isEncodingAsBson: boolean; tracker: RequestTracker }
 ): AsyncGenerator<Buffer> {
-  for await (let data of iterator) {
-    let encoded: Buffer;
-
-    if (typeof data == 'string') {
-      encoded = Buffer.from(data, 'utf8');
-    } else {
-      encoded = data;
+  if (options.isEncodingAsBson) {
+    for await (const batch of iterator) {
+      if (batch.length === 0) {
+        continue;
+      }
+      const buffers = batch.map(syncLineToBson);
+      const encoded = buffers.length === 1 ? buffers[0] : Buffer.concat(buffers);
+      options.tracker.addPlaintextDataSynced(encoded.length);
+      yield encoded;
     }
-
-    tracker.addPlaintextDataSynced(encoded.length);
-    yield encoded;
+  } else {
+    for await (const batch of iterator) {
+      if (batch.length === 0) {
+        continue;
+      }
+      const encoded = Buffer.from(
+        batch.map((line) => (typeof line === 'string' ? line : JSON.stringify(line)) + '\n').join(''),
+        'utf8'
+      );
+      options.tracker.addPlaintextDataSynced(encoded.length);
+      yield encoded;
+    }
   }
 }
 

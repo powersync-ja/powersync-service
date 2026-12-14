@@ -509,7 +509,7 @@ export class MongoSnapshotter {
           readConcern: 'majority',
           collation: { locale: 'simple' },
           raw: true,
-          timeoutMS: SNAPSHOT_UPPER_BOUND_TIMEOUT_MS,
+          maxTimeMS: SNAPSHOT_UPPER_BOUND_TIMEOUT_MS,
           signal: this.abortSignal,
           session
         });

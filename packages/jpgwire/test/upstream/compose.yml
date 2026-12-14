@@ -2,7 +2,7 @@ name: powersync-jpgwire-tests
 
 services:
   node:
-    image: node:24.22.2-alpine
+    image: node:24.24.0-alpine
     working_dir: /app
     environment:
       TEST_FILTER: ${TEST_FILTER:-}

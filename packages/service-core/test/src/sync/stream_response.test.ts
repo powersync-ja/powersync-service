@@ -31,16 +31,18 @@ function response(
   config: HydratedSyncConfig = syncRules
 ) {
   const context = mockServiceContext(storage);
-  return streamResponse({
-    syncContext: context.syncContext,
-    bucketStorage: storage as SyncRulesBucketStorage,
-    syncRules: config,
-    params: { streams: { subscriptions: [{ stream: 'test', parameters: null, override_priority: null }] } },
-    token: new JwtPayload({ sub: 'test-user', exp: Date.now() / 1000 + 3600 }),
-    tracker: new RequestTracker(context.metricsEngine),
-    isEncodingAsBson: false,
-    signal
-  })[Symbol.asyncIterator]();
+  return flattenBatches(
+    streamResponse({
+      syncContext: context.syncContext,
+      bucketStorage: storage as SyncRulesBucketStorage,
+      syncRules: config,
+      params: { streams: { subscriptions: [{ stream: 'test', parameters: null, override_priority: null }] } },
+      token: new JwtPayload({ sub: 'test-user', exp: Date.now() / 1000 + 3600 }),
+      tracker: new RequestTracker(context.metricsEngine),
+      isEncodingAsBson: false,
+      signal
+    })
+  )[Symbol.asyncIterator]();
 }
 
 describe('streamResponse cancellation', () => {
@@ -387,3 +389,12 @@ streams:
     }
   });
 });
+
+/** Keep the existing cancellation tests focused on protocol lines. */
+async function* flattenBatches(source: AsyncIterable<import('@/index.js').StreamingSyncBatch>) {
+  for await (const batch of source) {
+    for (const line of batch) {
+      yield line;
+    }
+  }
+}
