@@ -826,12 +826,12 @@ export class PostgresBucketBatch
     const ids = tables.map((table) => table.id.toString());
 
     await this.db.transaction(async (db) => {
+      // The counts are kept, so that a PROCESSING sync config's snapshot progress
+      // still includes completed tables. They are cleared at activation.
       await db.sql`
         UPDATE source_tables
         SET
           snapshot_done = TRUE,
-          snapshot_total_estimated_count = NULL,
-          snapshot_replicated_count = NULL,
           snapshot_last_key = NULL
         WHERE
           id IN (
@@ -863,6 +863,8 @@ export class PostgresBucketBatch
     return tables.map((table) => {
       const copy = table.clone();
       copy.snapshotComplete = true;
+      // Retained counts stay in storage only: in memory, snapshotStatus is resume state.
+      copy.snapshotStatus = undefined;
       return copy;
     });
   }
@@ -1334,6 +1336,19 @@ export class PostgresBucketBatch
               OR state = ${{ value: storage.SyncRuleState.ERRORED, type: 'varchar' }}
             )
             AND id != ${{ type: 'int4', value: this.group_id }}
+        `.execute();
+
+        // Clear the retained snapshot progress for completed tables
+        await db.sql`
+          UPDATE source_tables
+          SET
+            snapshot_total_estimated_count = NULL,
+            snapshot_replicated_count = NULL,
+            snapshot_updated_at = NULL,
+            snapshot_replication_rate = NULL
+          WHERE
+            group_id = ${{ type: 'int4', value: this.group_id }}
+            AND snapshot_done = TRUE
         `.execute();
         await notifySyncRulesUpdate(db, checkpoint);
         return 'activated';

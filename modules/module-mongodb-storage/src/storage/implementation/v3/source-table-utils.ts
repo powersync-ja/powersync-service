@@ -412,8 +412,9 @@ export function sourceTableFromDocument(
   table.syncData = table.bucketDataSources.length > 0;
   table.syncParameters = table.parameterLookupSources.length > 0;
   table.syncEvent = table.eventDefinitionIds!.size > 0;
+  // The in memory snapshot status is not needed for completed tables
   table.snapshotStatus =
-    doc.snapshot_status == null
+    doc.snapshot_status == null || table.snapshotComplete
       ? undefined
       : {
           lastKey: doc.snapshot_status.last_key?.buffer ?? null,

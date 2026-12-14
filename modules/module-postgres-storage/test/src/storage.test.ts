@@ -3,12 +3,39 @@ import { bucketRequest, compactActive, register, test_utils } from '@powersync/s
 import { orNull } from '@powersync/service-types';
 import * as t from 'ts-codec';
 import { describe, expect, test } from 'vitest';
+import { PostgresBucketStorageFactory } from '../../src/storage/PostgresBucketStorageFactory.js';
 import { CLEAR_BATCH_LIMIT } from '../../src/storage/PostgresSyncRulesStorage.js';
+import { models } from '../../src/types/types.js';
 import { POSTGRES_STORAGE_FACTORY, TEST_STORAGE_VERSIONS } from './util.js';
 
 const CheckpointRequestedAtRow = t.object({
   checkpoint_requested_at: orNull(framework.codecs.date)
 });
+
+const readStoredSnapshotProgress: register.SnapshotProgressTestOptions['readStoredSnapshotProgress'] = async ({
+  factory,
+  table
+}) => {
+  const row = await (factory as PostgresBucketStorageFactory).db.sql`
+    SELECT
+      *
+    FROM
+      source_tables
+    WHERE
+      id = ${{ type: 'varchar', value: table.id.toString() }}
+  `
+    .decoded(models.SourceTable)
+    .first();
+  if (row == null) {
+    return null;
+  }
+  return {
+    snapshotDone: row.snapshot_done,
+    totalEstimatedCount: row.snapshot_total_estimated_count == null ? null : Number(row.snapshot_total_estimated_count),
+    replicatedCount: row.snapshot_replicated_count == null ? null : Number(row.snapshot_replicated_count),
+    lastKey: row.snapshot_last_key
+  };
+};
 
 describe('Sync Bucket Validation', register.registerBucketValidationTests);
 
@@ -27,7 +54,10 @@ for (let storageVersion of TEST_STORAGE_VERSIONS) {
     register.registerDataStorageCheckpointTests({ ...POSTGRES_STORAGE_FACTORY, storageVersion }));
 
   describe(`Postgres Sync Bucket Storage - Snapshot progress - v${storageVersion}`, () =>
-    register.registerSnapshotProgressTests({ ...POSTGRES_STORAGE_FACTORY, storageVersion }));
+    register.registerSnapshotProgressTests(
+      { ...POSTGRES_STORAGE_FACTORY, storageVersion },
+      { readStoredSnapshotProgress }
+    ));
 
   describe(`Postgres Sync Bucket Storage - pg-specific - v${storageVersion}`, () => {
     test('uses checkpoint_requested_at as the client-requested checkpoint marker', async () => {
