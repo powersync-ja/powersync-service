@@ -1,5 +1,17 @@
 # test-client
 
+## 0.1.95
+
+### Patch Changes
+
+- Updated dependencies [4d8334d]
+- Updated dependencies [e72e251]
+- Updated dependencies [4fe0c64]
+- Updated dependencies [adbe85a]
+- Updated dependencies [32e22cb]
+- Updated dependencies [e4f7204]
+  - @powersync/service-core@1.32.0
+
 ## 0.1.94
 
 ### Patch Changes
