@@ -319,6 +319,9 @@ describe('SQL functions', () => {
     expect(lower(123n)).toEqual('123');
     expect(lower(3e60)).toEqual('3e+60');
     expect(lower(Uint8Array.of(0x61, 0x62, 0x43))).toEqual('abc');
+
+    expect(lower('ΟΣ')).toEqual('ος');
+    expect(lower('ΣΟ')).toEqual('σο');
   });
 
   functionTest('substring', ({ functions }) => {

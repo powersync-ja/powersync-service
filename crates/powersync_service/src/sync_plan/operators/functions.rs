@@ -55,6 +55,15 @@ pub fn lower<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> 
 
     let mut result = String::new_in(frame.arena);
     for c in text.chars() {
+        if c == 'Σ' {
+            // Lower-casing sigma depends on whether it appears at the end of a word. Fall back to
+            // str::to_lowercase (which uses a global allocator we otherwise want to avoid) to
+            // handle this.
+            result.clear();
+            result.push_str(&text.to_lowercase());
+            break;
+        }
+
         for c in c.to_lowercase() {
             result.push(c);
         }
