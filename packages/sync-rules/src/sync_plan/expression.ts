@@ -141,7 +141,7 @@ export const supportedFunctions: Record<string, ArgumentCount> = {
   //format: { min: 1 },
   //glob: 2,
   hex: 1,
-  ifnull: { min: 2 },
+  ifnull: 2,
   //if: { min: 2 },
   iif: 3,
   instr: 2,
@@ -183,7 +183,7 @@ export const supportedFunctions: Record<string, ArgumentCount> = {
   //  jsonb_array: { min: 0 },
   json_array_length: { min: 1, max: 2 },
   //json_error_position: 1,
-  json_extract: { min: 2 },
+  json_extract: 2,
   //  jsonb_extract: { min: 2 },
   //json_insert: { min: 3, mustBeOdd: true },
   //  jsonb_insert: { min: 3, mustBeOdd: true },
@@ -205,8 +205,8 @@ export const supportedFunctions: Record<string, ArgumentCount> = {
   // https://www.sqlite.org/lang_datefunc.html, but we only support datetime and unixepoch
   // TODO: Ensure our support matches the current unixepoch behavior in sql_functions.ts, register as user-defined
   // function to patch default if in doubt.
-  unixepoch: { min: 1 },
-  datetime: { min: 1 },
+  unixepoch: { min: 1, max: 3 },
+  datetime: { min: 1, max: 3 },
 
   // PowerSync-specific, mentioned in https://docs.powersync.com/sync/rules/supported-sql#functions
   base64: 1,
