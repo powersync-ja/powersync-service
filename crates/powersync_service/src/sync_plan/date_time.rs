@@ -141,9 +141,8 @@ fn unix_seconds_to_datetime(seconds: f64) -> Option<UtcDateTime> {
         return None;
     }
 
-    // Like JS dates, we only use millisecond precision. Rounding to milliseconds avoids floating
-    // point errors (e.g. 1687961520.567 becoming 1687961520.566999936).
-    let millis = (seconds * 1e3).round() as i128;
+    // Like JS dates, we only use millisecond precision
+    let millis = (seconds * 1e3).trunc() as i128;
     UtcDateTime::from_unix_timestamp_nanos(millis.checked_mul(1_000_000)?).ok()
 }
 
@@ -189,11 +188,9 @@ fn parse_date_text(text: &str) -> Option<UtcDateTime> {
     )
     .ok()?;
 
-    Some(
-        PrimitiveDateTime::new(date, time)
-            .assume_offset(offset)
-            .to_utc(),
-    )
+    PrimitiveDateTime::new(date, time)
+        .assume_offset(offset)
+        .checked_to_utc()
 }
 
 /// Whether the text matches `^\d+(\.\d*)?$`.

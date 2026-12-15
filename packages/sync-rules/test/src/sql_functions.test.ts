@@ -471,7 +471,9 @@ describe('SQL functions', () => {
     expect(datetime('2023-06-28 14:12:00.0', 'subsecond')).toEqual('2023-06-28 14:12:00.000');
 
     expect(datetime(0n, 'unixepoch', null)).toEqual('1970-01-01 00:00:00');
+    expect(datetime(1.999, 'unixepoch', null)).toEqual('1970-01-01 00:00:01');
     expect(datetime(1e13, 'unixepoch')).toEqual(null);
+    expect(datetime('+999999-12-31T23:59:59-05:00')).toEqual(null);
   });
 
   functionTest('instr', ({ functions }) => {
