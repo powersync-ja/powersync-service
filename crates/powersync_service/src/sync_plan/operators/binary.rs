@@ -21,15 +21,36 @@ macro_rules! sqlite_cmp {
     }};
 }
 
-// For operations that only work on integers. Usage: integer_op!(a, %, b)
-macro_rules! integer_op {
-    ($a:expr, $op:tt, $b:expr) => {{
-        if let (Some(a), Some(b)) = (cast_as_integer($a), cast_as_integer($b)) {
-            Integer(a $op b)
-        } else {
-            SqliteValue::null()
-        }
-    }};
+fn integer_op<'a>(
+    a: SqliteValue<'a>,
+    b: SqliteValue<'a>,
+    operator: impl FnOnce(i64, i64) -> Option<i64>,
+) -> SqliteValue<'a> {
+    if let (Some(a), Some(b)) = (cast_as_integer(a), cast_as_integer(b)) {
+        operator(a, b).map(Integer).unwrap_or(SqliteValue::null())
+    } else {
+        SqliteValue::null()
+    }
+}
+
+/// Shifts like SQLite: negative amounts shift in the other direction, and shifting by 64 or more
+/// bits yields 0 (or -1 for right shifts of negative values).
+fn sqlite_shift(value: i64, amount: i64, left: bool) -> i64 {
+    let (left, amount) = if amount < 0 {
+        (!left, amount.unsigned_abs())
+    } else {
+        (left, amount as u64)
+    };
+
+    if amount >= 64 {
+        if left || value >= 0 { 0 } else { -1 }
+    } else if left {
+        // Like SQLite, treat the value as unsigned so that bits shifted out are discarded.
+        ((value as u64) << amount) as i64
+    } else {
+        // Arithmetic shift, preserving the sign.
+        value >> amount
+    }
 }
 
 /// Usage: `math_op!(a, checked_add, +, b)`.
@@ -82,25 +103,19 @@ pub fn evaluate_binary_operator<'a>(
             Text(bumpalo::format!(in bump, "{}{}", a, b).into_bump_str())
         }
 
-        BinaryOperator::Or => {
-            if a.is_null() || b.is_null() {
-                SqliteValue::null()
-            } else {
-                (a.is_truthy() || b.is_truthy()).into()
-            }
-        }
-        BinaryOperator::And => {
-            if a.is_null() || b.is_null() {
-                SqliteValue::null()
-            } else {
-                (a.is_truthy() && b.is_truthy()).into()
-            }
-        }
+        BinaryOperator::Or => (a.is_truthy() || b.is_truthy()).into(),
+        BinaryOperator::And => (a.is_truthy() && b.is_truthy()).into(),
 
-        BinaryOperator::Modulo => integer_op!(a, %, b),
-        BinaryOperator::BinaryAnd => integer_op!(a, &, b),
-        BinaryOperator::BinaryOr => integer_op!(a, |, b),
-        BinaryOperator::ShiftLeft => integer_op!(a, <<, b),
-        BinaryOperator::ShiftRight => integer_op!(a, >>, b),
+        BinaryOperator::Modulo => integer_op(a, b, |a, b| {
+            if a == 0 {
+                None
+            } else {
+                Some(a.overflowing_rem(b).0)
+            }
+        }),
+        BinaryOperator::BinaryAnd => integer_op(a, b, |a, b| Some(a & b)),
+        BinaryOperator::BinaryOr => integer_op(a, b, |a, b| Some(a | b)),
+        BinaryOperator::ShiftLeft => integer_op(a, b, |a, b| Some(sqlite_shift(a, b, true))),
+        BinaryOperator::ShiftRight => integer_op(a, b, |a, b| Some(sqlite_shift(a, b, false))),
     })
 }

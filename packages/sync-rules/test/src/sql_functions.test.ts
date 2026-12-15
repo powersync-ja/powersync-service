@@ -83,6 +83,18 @@ describe('SQL functions', () => {
     expect(json_extract(`{"foo": null}`, '$.foo')).toEqual('null');
     // Matches SQLite
     expect(json_extract(`{}`, '$.foo')).toBeNull();
+
+    // Array index out of bounds
+    expect(json_extract(`[1,2]`, '$.1')).toEqual(2n);
+    expect(json_extract(`[1,2]`, '$.5')).toBeNull();
+
+    // A null value ends the path
+    expect(json_extract(`{"a": null}`, '$.a.b')).toEqual('null');
+    expect(json_extract(`{"a": null}`, '$.b.c')).toBeNull();
+
+    // A null document is always null
+    expect(json_extract(`null`, '$')).toBeNull();
+    expect(json_extract(`null`, '$.a')).toBeNull();
   });
 
   functionTest('->>', ({ functions }) => {
@@ -100,6 +112,10 @@ describe('SQL functions', () => {
     expect(extract(`{"foo": null}`, '$.foo')).toEqual('null');
     // Matches SQLite
     expect(extract(`{}`, '$.foo')).toBeNull();
+
+    expect(extract(`[1,2]`, '$.5')).toBeNull();
+    expect(extract(`{"a": null}`, '$.a.b')).toEqual('null');
+    expect(extract(`null`, '$')).toBeNull();
   });
 
   functionTest('->', ({ functions }) => {
@@ -118,6 +134,14 @@ describe('SQL functions', () => {
     expect(extract(`{"foo": null}`, '$.foo')).toBeNull();
     // Matches SQLite
     expect(extract(`{}`, '$.foo')).toBeNull();
+
+    expect(extract(`[1,2]`, '$.5')).toBeNull();
+    expect(extract(`{"a": null}`, '$.a.b')).toBeNull();
+    expect(extract(`null`, '$')).toBeNull();
+
+    // Objects are serialized in the key order of JavaScript objects
+    expect(extract(`{"b":1,"a":2}`, '$')).toEqual('{"b":1,"a":2}');
+    expect(extract(`{"b":1,"1":2,"0":3}`, '$')).toEqual('{"0":3,"1":2,"b":1}');
   });
 
   functionTest('fixed json extract', ({ functions }) => {
@@ -131,6 +155,21 @@ describe('SQL functions', () => {
 
     expect(extractJson(`{"foo": null}`, '$.foo')).toStrictEqual('null');
     expect(extractJson(`{"foo": null}`, '$.bar')).toBeNull();
+
+    // A null value ends the path
+    expect(json_extract(`{"a": null}`, '$.a.b')).toBeNull();
+    expect(extractSql(`{"a": null}`, '$.a.b')).toBeNull();
+    expect(extractJson(`{"a": null}`, '$.a.b')).toStrictEqual('null');
+    expect(extractJson(`{"a": null}`, '$.b.c')).toBeNull();
+
+    // A null document is always null
+    expect(json_extract(`null`, '$')).toBeNull();
+    expect(extractSql(`null`, '$')).toBeNull();
+    expect(extractJson(`null`, '$')).toBeNull();
+
+    // Array index out of bounds
+    expect(json_extract(`[1,2]`, '$.5')).toBeNull();
+    expect(extractJson(`[1,2]`, '$.5')).toBeNull();
   });
 
   functionTest('json_array_length', ({ functions }) => {
@@ -140,7 +179,23 @@ describe('SQL functions', () => {
     expect(json_array_length(`[1,2,3,4]`, '$')).toEqual(4n);
     expect(json_array_length(`[1,2,3,4]`, '$.a')).toEqual(null);
     expect(json_array_length(`{"a":[1,2,3,4]}`, '$.a')).toEqual(4n);
+    expect(json_array_length(`{"a":5}`, '$.a')).toEqual(0n);
+    expect(json_array_length(`{"a":"[1,2,3,4]"}`, '$.a')).toEqual(4n);
     expect(json_array_length(`{"a":[1,2,3,4]}`)).toEqual(0n);
+
+    expect(json_array_length(`{}`)).toEqual(0n);
+    expect(json_array_length(null)).toEqual(null);
+    expect(json_array_length('null')).toEqual(0n);
+    expect(json_array_length('null', '$.a')).toEqual(null);
+
+    // Path resolving to null: json_extract returns 'null' in legacy mode, NULL otherwise.
+    expect(json_array_length('{"a":null}', '$.a')).toEqual(0n);
+
+    const fixed = functions.generateFunction(
+      'json_array_length',
+      new CompatibilityContext({ edition: CompatibilityEdition.SYNC_STREAMS })
+    );
+    expect(fixed('{"a":null}', '$.a')).toEqual(null);
   });
 
   functionTest('json_keys', ({ functions }) => {
@@ -148,6 +203,7 @@ describe('SQL functions', () => {
 
     expect(json_keys(`{"a": 1, "b": "2", "0": "test", "c": {"d": "e"}}`)).toEqual(`["0","a","b","c"]`);
     expect(json_keys(`{}`)).toEqual(`[]`);
+    expect(json_keys(`{"b":1,"a":2}`)).toEqual(`["b","a"]`);
     expect(json_keys(null)).toEqual(null);
     expect(json_keys()).toEqual(null);
     expect(() => json_keys(`{"a": 1, "a": 2}`)).toThrow();
@@ -366,6 +422,12 @@ describe('SQL functions', () => {
     expect(unixepoch('2023-06-28 14:12:00.999', 'subsec')).toEqual(1687961520.999);
     expect(unixepoch('2023-06-28 14:12:00.999', 'subsecond')).toEqual(1687961520.999);
     expect(unixepoch('2023-06-28 14:12:00.0', 'subsecond')).toEqual(1687961520.0);
+
+    // Dates outside of the range supported by JavaScript
+    expect(unixepoch(8640000000000n, 'unixepoch')).toEqual(8640000000000n);
+    expect(unixepoch(-8640000000000n, 'unixepoch')).toEqual(-8640000000000n);
+    expect(unixepoch(8640000000001n, 'unixepoch')).toEqual(null);
+    expect(unixepoch(-8640000000001n, 'unixepoch')).toEqual(null);
   });
 
   functionTest('datetime', ({ functions }) => {
@@ -407,6 +469,9 @@ describe('SQL functions', () => {
     expect(datetime('2023-06-28 14:12:00.999', 'subsec')).toEqual('2023-06-28 14:12:00.999');
     expect(datetime('2023-06-28 14:12:00.999', 'subsecond')).toEqual('2023-06-28 14:12:00.999');
     expect(datetime('2023-06-28 14:12:00.0', 'subsecond')).toEqual('2023-06-28 14:12:00.000');
+
+    expect(datetime(0n, 'unixepoch', null)).toEqual('1970-01-01 00:00:00');
+    expect(datetime(1e13, 'unixepoch')).toEqual(null);
   });
 
   functionTest('instr', ({ functions }) => {
@@ -463,6 +528,8 @@ describe('SQL functions', () => {
     expect(instr('path/to/file', '/')).toEqual(5n);
     expect(instr('rofl 😂', '😂')).toEqual(6n);
     expect(instr('😂😂', '😂')).toEqual(1n);
+    expect(instr('äb', 'b')).toEqual(2n);
+    expect(instr('aäbä', 'bä')).toEqual(3n);
 
     // Numeric inputs (converted to string via toString)
     expect(instr(12345, '3')).toEqual(3n);
@@ -477,6 +544,7 @@ describe('SQL functions', () => {
     expect(instr(enc.encode('abc'), enc.encode('bc'))).toEqual(2n);
     expect(instr(new Uint8Array([0x00, 0xff, 0xab, 0xcd]), new Uint8Array([0xab, 0xcd]))).toEqual(3n);
     expect(instr(new Uint8Array([0x00, 0xff, 0xab]), new Uint8Array([0xcd]))).toEqual(0n);
+    expect(instr(enc.encode('äb'), enc.encode('b'))).toEqual(3n);
 
     // Both BLOBs: empty needle found at position 1
     expect(instr(enc.encode('abc'), new Uint8Array([]))).toEqual(1n);

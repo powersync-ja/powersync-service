@@ -14,7 +14,7 @@ const operatorTest = evaluateWithRustTest.extend('evaluateOperator', ({ rustEval
   }
 
   return (operator: string, left: SqliteValue, right: SqliteValue, skipJs: boolean = false) => {
-    const js = evaluateOperator(operator, left, right);
+    const js = skipJs ? undefined : evaluateOperator(operator, left, right);
     const negated: Record<string, BinaryOperator> = { 'IS NOT': 'is', '!=': '=' };
     let expression: SqlExpression<ColumnSqlParameterValue>;
 
@@ -239,7 +239,7 @@ describe('SQL operators', () => {
     expect(evaluateOperator('&&', '[1,2,3]', '[4,3]')).toStrictEqual(1n);
   });
 
-  test('logical operators', () => {
+  operatorTest('logical operators', ({ evaluateOperator }) => {
     expect(evaluateOperator('OR', null, 1n)).toStrictEqual(1n);
     expect(evaluateOperator('OR', 1n, null)).toStrictEqual(1n);
     expect(evaluateOperator('OR', null, 0n)).toStrictEqual(0n);
@@ -249,7 +249,7 @@ describe('SQL operators', () => {
     expect(evaluateOperator('AND', 1n, 2n)).toStrictEqual(1n);
   });
 
-  test('%', () => {
+  operatorTest('%', ({ evaluateOperator }) => {
     expect(evaluateOperator('%', 7n, 3n)).toStrictEqual(1n);
     expect(evaluateOperator('%', -7n, 3n)).toStrictEqual(-1n);
     expect(evaluateOperator('%', 7n, 0n)).toStrictEqual(null);
@@ -257,7 +257,7 @@ describe('SQL operators', () => {
     expect(evaluateOperator('%', 7n, null)).toStrictEqual(null);
   });
 
-  test('<<', () => {
+  operatorTest('<<', ({ evaluateOperator }) => {
     expect(evaluateOperator('<<', 1n, 3n)).toStrictEqual(8n);
     expect(evaluateOperator('<<', 1n, 63n)).toStrictEqual(-9223372036854775808n);
     expect(evaluateOperator('<<', 9223372036854775807n, 1n)).toStrictEqual(-2n);
@@ -272,7 +272,7 @@ describe('SQL operators', () => {
     expect(evaluateOperator('<<', -1n, -9223372036854775808n)).toStrictEqual(-1n);
   });
 
-  test('>>', () => {
+  operatorTest('>>', ({ evaluateOperator }) => {
     expect(evaluateOperator('>>', -8n, 1n)).toStrictEqual(-4n);
 
     // Shifting by 64 or more bits
@@ -284,7 +284,7 @@ describe('SQL operators', () => {
     expect(evaluateOperator('>>', 1n, -9223372036854775808n)).toStrictEqual(0n);
   });
 
-  test('&', () => {
+  operatorTest('&', ({ evaluateOperator }) => {
     expect(evaluateOperator('&', 12n, 10n)).toStrictEqual(8n);
     expect(evaluateOperator('&', -1n, 5n)).toStrictEqual(5n);
     expect(evaluateOperator('&', -9223372036854775808n, -1n)).toStrictEqual(-9223372036854775808n);
@@ -297,7 +297,7 @@ describe('SQL operators', () => {
     expect(evaluateOperator('&', 1n, null)).toStrictEqual(null);
   });
 
-  test('|', () => {
+  operatorTest('|', ({ evaluateOperator }) => {
     expect(evaluateOperator('|', 12n, 10n)).toStrictEqual(14n);
     expect(evaluateOperator('|', -8n, 3n)).toStrictEqual(-5n);
     expect(evaluateOperator('|', 9223372036854775807n, -9223372036854775808n)).toStrictEqual(-1n);

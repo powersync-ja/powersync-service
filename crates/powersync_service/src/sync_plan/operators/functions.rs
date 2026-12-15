@@ -188,11 +188,24 @@ pub fn json_array_length<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctio
 
     let mut parsed = frame.lookup_or_parse_json(json)?;
     if let Some(path) = path {
-        parsed = path.extract(parsed).unwrap_or(&FrameJsonValue::Null);
+        // The JavaScript implementation evaluates json_extract(json, path) and then parses the
+        // result as JSON. We mirror that without serializing values again.
+        if matches!(parsed, FrameJsonValue::Null) {
+            return Ok(SqliteValue::null());
+        }
+
+        parsed = match path.extract(parsed) {
+            None => return Ok(SqliteValue::null()),
+            Some(FrameJsonValue::Null) if frame.compatibility.fixed_json_extract => {
+                return Ok(SqliteValue::null());
+            }
+            // This matches JavaScript, which parses string values again.
+            Some(FrameJsonValue::String(inner)) => frame.lookup_or_parse_json(inner)?,
+            Some(value) => value,
+        };
     }
 
     Ok(SqliteValue::Integer(match parsed {
-        FrameJsonValue::Null => return Ok(SqliteValue::null()),
         FrameJsonValue::Array(array) => array.len() as i64,
         _ => 0,
     }))
@@ -209,7 +222,7 @@ pub fn json_keys<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<
     let json = frame.lookup_or_parse_json(json)?;
 
     match json {
-        FrameJsonValue::Object(o) => {
+        FrameJsonValue::Object(entries) => {
             struct SerializeKeys<'a>(&'a [(&'a str, FrameJsonValue<'a>)]);
 
             impl<'a> Serialize for SerializeKeys<'a> {
@@ -221,7 +234,7 @@ pub fn json_keys<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<
                 }
             }
 
-            Ok(SqliteValue::json_text(frame.arena, SerializeKeys(o))?)
+            Ok(SqliteValue::json_text(frame.arena, SerializeKeys(entries))?)
         }
         FrameJsonValue::Array(_) => {
             Err(EvaluationError::Other("Cannot call json_keys on an array"))
@@ -403,7 +416,9 @@ pub fn instr<'a>(slots: &[Slot], frame: &Frame<'a>) -> ScalarFunctionResult<'a> 
         } else {
             let needle = cast_as_text(needle, frame.arena).unwrap_or_default();
             let haystack = cast_as_text(haystack, frame.arena).unwrap_or_default();
-            haystack.find(needle)
+            haystack
+                .find(needle)
+                .map(|pos| haystack[..pos].chars().count())
         };
 
     Ok(Integer(position.map(|pos| pos + 1).unwrap_or(0) as i64))

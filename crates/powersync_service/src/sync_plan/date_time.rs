@@ -57,6 +57,15 @@ impl Display for FormatDate {
     }
 }
 
+/// Whether the given unix timestamp (in milliseconds) can be represented as a JavaScript `Date`.
+pub fn is_valid_js_date_millis(millis: i128) -> bool {
+    // The JavaScript implementation rejects values for which getTime() returns NaN, which is
+    // the case above 8.64e15, https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-timeclip.
+    const MAX_JS_DATE_MILLIS: i128 = 8_640_000_000_000_000;
+
+    (-MAX_JS_DATE_MILLIS..=MAX_JS_DATE_MILLIS).contains(&millis)
+}
+
 pub struct ParsedDate {
     pub value: UtcDateTime,
     pub subsecond: bool,
@@ -77,6 +86,7 @@ pub fn parse_date<'a>(
         match modifier {
             Text("unixepoch") => unixepoch = true,
             Text("subsec") | Text("subsecond") => subsecond = true,
+            Null { is_undefined: _ } => continue,
             // Like the JS implementation, unsupported modifiers result in null.
             _ => return Ok(None),
         };
@@ -103,6 +113,9 @@ pub fn parse_date<'a>(
     let Some(time) = time else {
         return Ok(None);
     };
+    if !is_valid_js_date_millis(time.unix_timestamp_nanos() / 1_000_000) {
+        return Ok(None);
+    }
 
     Ok(Some(ParsedDate {
         value: time,

@@ -17,7 +17,9 @@ use thiserror::Error;
 use time::UtcDateTime;
 
 use crate::sync_plan::{
-    CompatibilityContext, SqliteValue, TimeValuePrecision, date_time::FormatDate, evaluation::Frame,
+    CompatibilityContext, SqliteValue, TimeValuePrecision,
+    date_time::{FormatDate, is_valid_js_date_millis},
+    evaluation::Frame,
 };
 
 /// An error decoding a BSON source row.
@@ -441,11 +443,8 @@ fn bson_to_date(
     source: bson::DateTime,
     mode: DateRenderMode,
 ) -> Result<FormatDate, BsonSourceError> {
-    // The JavaScript implementation rejects values for which getTime() returns NaN, which is
-    // the case above 8.64e15, https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-timeclip.
-    const MAX_JS_DATE_MILLIS: i64 = 8_640_000_000_000_000;
     let millis = source.timestamp_millis();
-    if !(-MAX_JS_DATE_MILLIS..=MAX_JS_DATE_MILLIS).contains(&millis) {
+    if !is_valid_js_date_millis(millis.into()) {
         return Err(BsonSourceError::DateOutOfRange(millis));
     }
 

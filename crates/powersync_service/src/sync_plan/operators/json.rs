@@ -25,8 +25,6 @@ pub enum FrameJsonValue<'a> {
     String(&'a str),
     Array(&'a [FrameJsonValue<'a>]),
     /// An object, as a list of key-value pairs.
-    ///
-    /// Sorted by keys.
     Object(&'a [(&'a str, FrameJsonValue<'a>)]),
 }
 
@@ -129,7 +127,9 @@ impl<'a> Visitor<'a> for DeserializeFrameJson<'a, '_> {
             entries.push((key, value));
         }
 
-        entries.sort_by_key(|k| k.0);
+        // Match the key order of JavaScript objects. The sort is stable, so other keys keep their
+        // document order.
+        entries.sort_by_key(|(key, _)| parse_array_index(key).unwrap_or(usize::MAX));
         Ok(FrameJsonValue::Object(entries.into_bump_slice()))
     }
 }
@@ -146,9 +146,9 @@ impl<'a> Serialize for FrameJsonValue<'a> {
             FrameJsonValue::Integer(i) => serializer.serialize_i64(*i),
             FrameJsonValue::String(s) => serializer.serialize_str(s),
             FrameJsonValue::Array(values) => serializer.collect_seq(values.iter()),
-            FrameJsonValue::Object(items) => {
-                let mut obj = serializer.serialize_map(Some(items.len()))?;
-                for (key, value) in items.iter() {
+            FrameJsonValue::Object(entries) => {
+                let mut obj = serializer.serialize_map(Some(entries.len()))?;
+                for (key, value) in entries.iter() {
                     obj.serialize_entry(key, value)?;
                 }
 
@@ -248,18 +248,21 @@ impl<'p> JsonPath<'p> {
             path = next_path;
 
             value = match value {
-                FrameJsonValue::Null
-                | FrameJsonValue::Bool(_)
+                FrameJsonValue::Null => return Some(value),
+                FrameJsonValue::Bool(_)
                 | FrameJsonValue::Integer(_)
                 | FrameJsonValue::Float(_)
                 | FrameJsonValue::String(_) => return None,
                 FrameJsonValue::Array(array) => {
                     let idx = parse_array_index(key)?;
-                    &array[idx]
+                    array.get(idx)?
                 }
-                FrameJsonValue::Object(items) => {
-                    let entry = items.binary_search_by_key(&key, |(k, _)| k).ok()?;
-                    &items[entry].1
+                FrameJsonValue::Object(entries) => {
+                    &entries
+                        .iter()
+                        .rev()
+                        .find(|(field_key, _)| *field_key == key)?
+                        .1
                 }
             };
         }
@@ -319,8 +322,13 @@ impl JsonExtractOperator {
         let fixed = frame.compatibility.fixed_json_extract;
         let return_json_text = matches!(self, JsonExtractOperator::ExtractJson);
 
-        let Some(value) = JsonPath::parse(path, fixed).extract(frame.lookup_or_parse_json(json)?)
-        else {
+        let document = frame.lookup_or_parse_json(json)?;
+        if matches!(document, FrameJsonValue::Null) {
+            // The JavaScript implementation returns NULL for null documents regardless of the path.
+            return Ok(SqliteValue::null());
+        }
+
+        let Some(value) = JsonPath::parse(path, fixed).extract(document) else {
             return Ok(SqliteValue::null());
         };
 
