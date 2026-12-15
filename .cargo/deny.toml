@@ -13,6 +13,11 @@ skip = [
   { crate = "getrandom@0.3.4", reason = "upstream: bson" },
   # string-interner 0.20 uses hashbrown 0.16, indexmap 2.14 uses 0.17.
   { crate = "hashbrown@0.16.1", reason = "upstream: string-interner" },
+  # wkb and wkt use thiserror@1, we use the latest version (2.x)
+  { crate = "thiserror@1.0.69", reason = "upstream: wkb and wkt" },
+  { crate = "thiserror-impl@1.0.69", reason = "upstream: wkb and wkt" },
+  # Build-time only (proc macros): thiserror-impl@1 and num_enum_derive (via wkb) still use syn 2.
+  { crate = "syn@2.0.119", reason = "upstream: wkb and wkt" },
 ]
 
 [licenses]

@@ -171,6 +171,10 @@ pub enum ScalarFunction {
     JsonArrayLength,
     JsonExtract,
     JsonValid,
+    #[serde(rename = "->")]
+    JsonExtractJson,
+    #[serde(rename = "->>")]
+    JsonExtractSql,
     #[serde(rename = "unixepoch")]
     UnixEpoch,
     #[serde(rename = "datetime")]
@@ -186,10 +190,6 @@ pub enum ScalarFunction {
     StX,
     StY,
     PsJsonContains,
-    #[serde(rename = "->")]
-    JsonExtractJson,
-    #[serde(rename = "->>")]
-    JsonExtractSql,
 }
 
 impl ScalarFunction {

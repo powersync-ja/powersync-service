@@ -16,7 +16,7 @@ use crate::sync_plan::{
 };
 
 /// A [serde_json::Value] allocated in an evaluation [Frame].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum FrameJsonValue<'a> {
     Null,
     Bool(bool),
@@ -100,7 +100,6 @@ impl<'a> Visitor<'a> for DeserializeFrameJson<'a, '_> {
         Ok(FrameJsonValue::Null)
     }
 
-    #[inline]
     fn visit_seq<V>(self, mut visitor: V) -> Result<Self::Value, V::Error>
     where
         V: SeqAccess<'a>,
@@ -189,9 +188,9 @@ impl<'a, const SIZE: usize> JsonCache<'a, SIZE> {
 
 /// A path for `json_extract`, `->` and `->>`.
 ///
-/// Like the JavaScript implementation, this does not implement SQLite's JSON path syntax. Instead,
-/// paths are split on `.` and each component is used as an object key (or array index, if it is
-/// a valid index).
+/// Like the JavaScript implementation, this does not implement SQLite's JSON path syntax exactly.
+/// Instead, paths are split on `.` and each component is used as an object key (or array index, if
+/// it is a valid index).
 #[derive(Clone, Copy)]
 pub struct JsonPath<'p> {
     /// Remaining path components, not yet split.
