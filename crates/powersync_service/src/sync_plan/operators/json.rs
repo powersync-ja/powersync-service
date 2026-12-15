@@ -177,9 +177,11 @@ impl<'a, const SIZE: usize> JsonCache<'a, SIZE> {
             }
         }
 
-        let parsed = frame.arena.alloc_try_with(|| {
-            DeserializeFrameJson(frame).deserialize(&mut serde_json::Deserializer::from_str(json))
-        })?;
+        let mut deserializer = serde_json::Deserializer::from_str(json);
+        let parsed = frame
+            .arena
+            .alloc_try_with(|| DeserializeFrameJson(frame).deserialize(&mut deserializer))?;
+        deserializer.end()?;
 
         self.entries.push_front((json, parsed));
         Ok(self.entries.front().unwrap().1)
