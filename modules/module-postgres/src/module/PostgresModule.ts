@@ -32,6 +32,7 @@ export class PostgresModule extends replication.ReplicationModule<types.Postgres
       id: this.getDefaultId(normalisedConfig.database),
       configuration: context.configuration,
       syncConfigEngine: context.syncConfigEngine,
+      migrations: context.migrations,
       storageEngine: context.storageEngine,
       metricsEngine: context.metricsEngine,
       connectionFactory: connectionFactory,

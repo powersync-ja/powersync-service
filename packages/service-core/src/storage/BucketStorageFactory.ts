@@ -8,6 +8,7 @@ import {
   SyncConfigWithErrors
 } from '@powersync/service-sync-rules';
 import { ReplicationError, ValidationDiagnostic } from '@powersync/service-types';
+import type { MigrationGuard } from '../migrations/PowerSyncMigrationManager.js';
 import { syncConfigYamlErrorToReplicationError } from '../util/errors.js';
 import { PersistedReplicationStream } from './PersistedReplicationStream.js';
 import { PersistedSyncConfigContent } from './PersistedSyncConfigContent.js';
@@ -15,6 +16,13 @@ import { ReplicationEventPayload } from './ReplicationEventPayload.js';
 import { ReplicationLock } from './ReplicationLock.js';
 import { ReportStorage } from './ReportStorage.js';
 import { SyncRulesBucketStorage } from './SyncRulesBucketStorage.js';
+
+export interface BucketStorageFactoryOptions {
+  /**
+   * Required for service-managed storage. Standalone factories used by migrations and test fixtures can omit it.
+   */
+  migrations?: MigrationGuard;
+}
 
 /**
  * Represents a configured storage provider.
@@ -24,16 +32,22 @@ import { SyncRulesBucketStorage } from './SyncRulesBucketStorage.js';
  *
  * Storage APIs for a specific replication stream are provided by the `SyncRulesBucketStorage` instances.
  */
-export abstract class BucketStorageFactory
+export abstract class BucketStorageFactory<Stream extends PersistedReplicationStream = PersistedReplicationStream>
   extends BaseObserver<BucketStorageFactoryListener>
   implements AsyncDisposable
 {
+  protected constructor(private readonly factoryOptions: BucketStorageFactoryOptions) {
+    super();
+  }
+
   /**
    * Update sync config from configuration, if changed.
    */
   async configureSyncRules(
     options: UpdateSyncRulesOptions
-  ): Promise<{ updated: boolean; persisted_sync_rules?: PersistedReplicationStream; lock?: ReplicationLock }> {
+  ): Promise<{ updated: boolean; persisted_sync_rules?: Stream; lock?: ReplicationLock }> {
+    // Verify the schema before the lookups, which can fail themselves on unmigrated storage.
+    await this.factoryOptions.migrations?.ensureMigrations();
     const deploying = await this.getDeployingSyncConfig();
     const active = await this.getActiveSyncConfig();
 
@@ -52,7 +66,7 @@ export abstract class BucketStorageFactory
       return { updated: false };
     } else {
       logger.info('Sync config updated');
-      const persisted_sync_rules = await this.updateSyncRules(options);
+      const persisted_sync_rules = await this.persistSyncConfig(options);
       return { updated: true, persisted_sync_rules, lock: persisted_sync_rules.current_lock ?? undefined };
     }
   }
@@ -66,9 +80,19 @@ export abstract class BucketStorageFactory
   ): SyncRulesBucketStorage;
 
   /**
-   * Deploy new sync config.
+   * Deploy a compiled sync config after checking storage migrations with the configured guard.
+   * This always requests a deployment. Use {@link configureSyncRules} to skip an unchanged config.
    */
-  abstract updateSyncRules(options: UpdateSyncRulesOptions): Promise<PersistedReplicationStream>;
+  async updateSyncRules(options: UpdateSyncRulesOptions): Promise<Stream> {
+    await this.factoryOptions.migrations?.ensureMigrations();
+    return this.persistSyncConfig(options);
+  }
+
+  /**
+   * Write the compiled config using the storage backend and return the stream that will process it.
+   * {@link updateSyncRules} and {@link configureSyncRules} verify migrations before calling this hook.
+   */
+  protected abstract persistSyncConfig(options: UpdateSyncRulesOptions): Promise<Stream>;
 
   /**
    * Stop pending processing atomically, preserving active configs. Used for rejected startup submissions.
