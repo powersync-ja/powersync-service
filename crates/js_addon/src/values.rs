@@ -2,7 +2,7 @@ use std::ptr;
 
 use bumpalo::Bump;
 use napi::{JsString, bindgen_prelude::*, sys};
-use powersync_service::sync_plan::SqliteValue;
+use powersync_service::sync_plan::{Parameter, SqliteValue};
 
 /// Converts a JavaScript `SqliteValue` into a [SqliteValue].
 ///
@@ -78,8 +78,8 @@ impl From<Parameter<'_>> for OwnedParameterValue {
             SqliteValue::Null { is_undefined: _ } | SqliteValue::Blob(_) => {
                 panic!("Not a valid parameter")
             }
-            SqliteValue::Float(f) => Self::Float(f),
-            SqliteValue::Integer(i) => Self::Integer(i),
+            SqliteValue::Float(f) => Self::Float(*f),
+            SqliteValue::Integer(i) => Self::Integer(*i),
             SqliteValue::Text(s) => {
                 if s.is_ascii() {
                     Self::Latin1(s.to_string().into())
