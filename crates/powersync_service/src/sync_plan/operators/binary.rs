@@ -107,7 +107,7 @@ pub fn evaluate_binary_operator<'a>(
         BinaryOperator::And => (a.is_truthy() && b.is_truthy()).into(),
 
         BinaryOperator::Modulo => integer_op(a, b, |a, b| {
-            if a == 0 {
+            if b == 0 {
                 None
             } else {
                 Some(a.overflowing_rem(b).0)
