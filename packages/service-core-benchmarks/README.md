@@ -1,6 +1,6 @@
 # PowerSync Service Core Benchmarks
 
-Adds benchmarks for the areas of the PowerSync service. 
+Adds benchmarks for the areas of the PowerSync service.
 
 This is generally used to test changes to different areas of the service, allowing for implementation comparisons that help improve the service as a whole.
 

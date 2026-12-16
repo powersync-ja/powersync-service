@@ -90,11 +90,13 @@ jobs:
       - name: Start MongoDB (Storage)
         uses: ./.github/actions/start-mongodb
         with:
+          mongodb-container-name: 'mongodb-storage'
           mongodb-port: 27018
 
       - name: Start MongoDB (Source)
         uses: ./.github/actions/start-mongodb
         with:
+          mongodb-container-name: 'mongodb-source'
           mongodb-port: 27017
 
       - name: Run Benchmarks
