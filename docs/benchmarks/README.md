@@ -7,7 +7,7 @@ This folder contains documentation related to the PowerSync service benchmarking
 - How benchmarks run
 - Benchmarking data and scenarios
 - Adding new benchmarks
-- Output handling and artifacts
+- Output handling and artifacts 
 
 ## What is the benchmarking suite
 
