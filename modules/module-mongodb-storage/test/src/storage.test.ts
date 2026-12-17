@@ -505,6 +505,88 @@ bucket_definitions:
         }
       ]);
     });
+
+    test('returns highest managed write checkpoint when duplicate rows exist', async () => {
+      await using factory = await INITIALIZED_MONGO_STORAGE_FACTORY.factory();
+      const syncRules = await factory.updateSyncRules(
+        updateSyncRulesFromYaml(
+          `
+config:
+  edition: 3
+streams:
+  global:
+    query: SELECT * FROM t
+    `,
+          { storageVersion }
+        )
+      );
+      const bucketStorage = await getTestStorage(factory, syncRules);
+
+      await factory.db.write_checkpoints.insertMany([
+        // user1: lower client_id inserted first (breaks unsorted findOne)
+        {
+          _id: new mongo.ObjectId('000000000000000000000001'),
+          user_id: 'user1',
+          client_id: 42n,
+          lsns: { '1': '5/0' },
+          processed_at_lsn: '6/0'
+        },
+        {
+          _id: new mongo.ObjectId('000000000000000000000002'),
+          user_id: 'user1',
+          client_id: 43n,
+          lsns: { '1': '5/0' },
+          processed_at_lsn: '6/0'
+        },
+        // user2: higher client_id inserted first (breaks last-write-wins map insertion)
+        {
+          _id: new mongo.ObjectId('000000000000000000000003'),
+          user_id: 'user2',
+          client_id: 43n,
+          lsns: { '1': '5/0' },
+          processed_at_lsn: '6/0'
+        },
+        {
+          _id: new mongo.ObjectId('000000000000000000000004'),
+          user_id: 'user2',
+          client_id: 42n,
+          lsns: { '1': '5/0' },
+          processed_at_lsn: '6/0'
+        },
+        // user3: higher client_id has lsn beyond head, so head-filtered read must return 42n
+        {
+          _id: new mongo.ObjectId('000000000000000000000005'),
+          user_id: 'user3',
+          client_id: 42n,
+          lsns: { '1': '5/0' },
+          processed_at_lsn: '6/0'
+        },
+        {
+          _id: new mongo.ObjectId('000000000000000000000006'),
+          user_id: 'user3',
+          client_id: 43n,
+          lsns: { '1': '9/0' },
+          processed_at_lsn: null
+        }
+      ]);
+
+      await expect(bucketStorage.lastWriteCheckpoint({ user_id: 'user1', heads: { '1': '6/0' } })).resolves.toEqual(
+        43n
+      );
+      await expect(bucketStorage.lastWriteCheckpoint({ user_id: 'user2', heads: { '1': '6/0' } })).resolves.toEqual(
+        43n
+      );
+      await expect(bucketStorage.lastWriteCheckpoint({ user_id: 'user3', heads: { '1': '6/0' } })).resolves.toEqual(
+        42n
+      );
+
+      const changes = await (bucketStorage as any).writeCheckpointAPI.getWriteCheckpointChanges({
+        lastCheckpoint: { lsn: '5/0' },
+        nextCheckpoint: { lsn: '7/0' }
+      });
+      expect(changes.updatedWriteCheckpoints.get('user1')).toEqual(43n);
+      expect(changes.updatedWriteCheckpoints.get('user2')).toEqual(43n);
+    });
   });
 }
 
