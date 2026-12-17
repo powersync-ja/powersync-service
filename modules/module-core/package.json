@@ -18,12 +18,12 @@
     "./types": "./dist/types/types.js"
   },
   "dependencies": {
-    "@fastify/cors": "^11.1.0",
+    "@fastify/cors": "^11.4.3",
     "@powersync/lib-services-framework": "workspace:*",
     "@powersync/service-core": "workspace:*",
     "@powersync/service-rsocket-router": "workspace:*",
     "@powersync/service-types": "workspace:*",
-    "fastify": "^5.12.7"
+    "fastify": "catalog:"
   },
   "devDependencies": {
     "@opentelemetry/sdk-metrics": "^2.8.0"
