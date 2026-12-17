@@ -34,12 +34,9 @@ export const createRequestQueueHook = (
       return reply.status(429).send();
     }
 
-    const finished = new Promise<void>((resolve) => {
-      reply.then(
-        () => resolve(),
-        () => resolve()
-      );
-    });
+    const finished = reply.raw.closed
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => reply.raw.once('close', resolve));
 
     request_queue.push(() => {
       next();

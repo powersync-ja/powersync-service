@@ -19,6 +19,9 @@ catalog:
   uuid: ^14.0.0
   '@types/uuid': ^11.0.0
 
+  fastify: ^5.12.9
+  fastify-plugin: ^6.0.1
+
 allowBuilds:
   # These need install scripts to download/build native modules
   esbuild: false
