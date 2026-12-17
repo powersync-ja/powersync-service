@@ -1,5 +1,11 @@
 # @powersync/service-rsocket-router
 
+## 0.3.5
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.10
+
 ## 0.3.4
 
 ### Patch Changes

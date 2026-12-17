@@ -1,5 +1,15 @@
 # @powersync/service-core
 
+## 1.32.1
+
+### Patch Changes
+
+- 9b9844f: Upgrade `fastify`
+- Updated dependencies [c0b7e6a]
+  - @powersync/service-sync-rules@0.45.5
+  - @powersync/lib-services-framework@0.10.10
+  - @powersync/service-rsocket-router@0.3.5
+
 ## 1.32.0
 
 ### Minor Changes

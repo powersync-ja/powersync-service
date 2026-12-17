@@ -1,5 +1,15 @@
 # @powersync/service-module-mysql
 
+## 0.16.16
+
+### Patch Changes
+
+- Updated dependencies [9b9844f]
+- Updated dependencies [c0b7e6a]
+  - @powersync/service-core@1.32.1
+  - @powersync/service-sync-rules@0.45.5
+  - @powersync/lib-services-framework@0.10.10
+
 ## 0.16.15
 
 ### Patch Changes
