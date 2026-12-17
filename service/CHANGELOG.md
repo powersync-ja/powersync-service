@@ -1,5 +1,23 @@
 # @powersync/service-image
 
+## 1.32.1
+
+### Patch Changes
+
+- 9b9844f: Upgrade `fastify`
+- Updated dependencies [9b9844f]
+  - @powersync/service-core@1.32.1
+  - @powersync/service-module-core@0.3.10
+  - @powersync/service-module-convex@0.4.15
+  - @powersync/service-module-mongodb@0.24.1
+  - @powersync/service-module-mongodb-storage@0.28.1
+  - @powersync/service-module-mssql@0.10.16
+  - @powersync/service-module-mysql@0.16.16
+  - @powersync/service-module-postgres@0.23.15
+  - @powersync/service-module-postgres-storage@0.19.15
+  - @powersync/lib-services-framework@0.10.10
+  - @powersync/service-rsocket-router@0.3.5
+
 ## 1.32.0
 
 ### Minor Changes

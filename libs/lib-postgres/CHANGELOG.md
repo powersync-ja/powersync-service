@@ -1,5 +1,11 @@
 # @powersync/lib-service-postgres
 
+## 0.5.13
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.10
+
 ## 0.5.12
 
 ### Patch Changes

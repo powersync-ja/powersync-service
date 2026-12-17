@@ -1,5 +1,16 @@
 # @powersync/service-module-mongodb
 
+## 0.24.1
+
+### Patch Changes
+
+- Updated dependencies [9b9844f]
+- Updated dependencies [c0b7e6a]
+  - @powersync/service-core@1.32.1
+  - @powersync/service-sync-rules@0.45.5
+  - @powersync/lib-services-framework@0.10.10
+  - @powersync/lib-service-mongodb@0.7.1
+
 ## 0.24.0
 
 ### Minor Changes
