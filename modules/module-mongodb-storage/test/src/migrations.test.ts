@@ -4,8 +4,10 @@ import {
 } from '@module/migrations/db/migrations/1702295701188-sync-rule-state.js';
 import { MongoBucketStorage, PowerSyncMongo } from '@module/storage/storage-index.js';
 import { mongo } from '@powersync/lib-service-mongodb';
+import { migrations as frameworkMigrations } from '@powersync/lib-services-framework';
 import { storage, STORAGE_VERSION_2, system, updateSyncRulesFromYaml, utils } from '@powersync/service-core';
 import { getTestStorage, register, test_utils } from '@powersync/service-core-tests';
+import { MongoStorageModule } from '@powersync/service-module-mongodb-storage';
 import { describe, expect, test } from 'vitest';
 import { MongoMigrationAgent } from '../../src/migrations/MongoMigrationAgent.js';
 import { env } from './env.js';
@@ -41,6 +43,35 @@ async function openMigrationTestDatabase() {
     }
   };
 }
+
+test('accepts the skipped connection reporting migration from v1.15.8 upgrades', async () => {
+  await using database = await openMigrationTestDatabase();
+  const serviceContext = database.context.service_context;
+  await using manager = serviceContext.migrations;
+  await new MongoStorageModule().initialize(serviceContext);
+  const history = database.db.db.collection<frameworkMigrations.MigrationState>('migrations');
+  const original = '1752661449910-connection-reporting';
+  const bucketIndex = '1760433882550-bucket-state-index2';
+  const replacement = '1762790715147-connection-reporting2';
+  const names = await manager.getPendingMigrations();
+  const log = names
+    .filter((name) => name !== original && name <= bucketIndex)
+    .map((name) => ({ name, direction: frameworkMigrations.Direction.Up, timestamp: new Date() }));
+  await history.insertOne({ last_run: bucketIndex, log });
+
+  // The replacement must still run when upgrading directly from v1.15.8.
+  expect((await manager.getPendingMigrations())[0]).toBe(replacement);
+  await manager.migrate({ direction: frameworkMigrations.Direction.Up, migrationContext: database.context });
+  // Keep the historical gap intact. Only migrations that actually ran may be appended.
+  const upgraded = await history.findOne();
+  expect(upgraded?.log.slice(0, log.length)).toEqual(log);
+  expect(upgraded?.log.map(({ name }) => name)).toEqual(names.filter((name) => name !== original));
+  await manager.ensureMigrations();
+
+  // The exception must not hide a missing replacement.
+  await history.updateOne({}, { $pull: { log: { name: replacement } } });
+  await expect(manager.getPendingMigrations()).rejects.toThrow(replacement);
+});
 
 // A self-hosted API can deploy a sync config before MongoDB storage migrations run.
 // The state migration used to treat the active stream's missing legacy flags as a reason to mark it STOP.

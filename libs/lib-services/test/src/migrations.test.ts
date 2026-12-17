@@ -55,6 +55,33 @@ describe('Migrations', () => {
     await expect(manager.getPendingMigrations()).resolves.toEqual(['rolled-back', 'missing']);
   });
 
+  test('allowMissing only tolerates absent history behind the migration cursor', async () => {
+    await using manager = new MigrationManager();
+    const agent = new MockMigrationAgent();
+    manager.registerMigrationAgent(agent);
+    const original = { name: 'original', allowMissing: true, up: vi.fn(), down: vi.fn() };
+    const later = { name: 'later', up: vi.fn(), down: vi.fn() };
+    manager.registerMigrations([original, later]);
+    const load = vi.spyOn(agent.store, 'load');
+    const entry = (name: string, direction: Direction) => ({ name, direction, timestamp: new Date() });
+
+    await expect(manager.getPendingMigrations()).resolves.toEqual(['original', 'later']);
+    await manager.migrate({ direction: Direction.Up });
+    expect(original.up).toHaveBeenCalledOnce();
+
+    load.mockResolvedValue({ last_run: 'later', log: [entry('later', Direction.Up)] });
+    await expect(manager.getPendingMigrations()).resolves.toEqual([]);
+    await manager.migrate({ direction: Direction.Down });
+    expect(later.down).toHaveBeenCalledOnce();
+    expect(original.down).not.toHaveBeenCalled();
+
+    load.mockResolvedValue({
+      last_run: 'later',
+      log: [entry('original', Direction.Up), entry('original', Direction.Down), entry('later', Direction.Up)]
+    });
+    await expect(manager.getPendingMigrations()).rejects.toThrow(MigrationHistoryError);
+  });
+
   test('refuses to migrate up when the stored history skips a required migration', async () => {
     const manager = new MigrationManager();
     const agent = new MockMigrationAgent();
