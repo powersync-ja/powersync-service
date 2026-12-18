@@ -5,8 +5,11 @@ use bumpalo::collections::Vec;
 use crate::sync_plan::{
     EvaluationError,
     evaluation::Frame,
-    expression::TableValuedFunction,
-    operators::table_valued::TableValuedFunctionEvaluation,
+    expression::{TableValuedFunction, UnaryOperator},
+    operators::{
+        between, binary::evaluate_binary_operator, cast::cast, scalar_in, sqlite_not,
+        table_valued::TableValuedFunctionEvaluation,
+    },
     processor_group::{EvaluatorInstruction, ScalarOperation},
 };
 
@@ -80,7 +83,37 @@ impl<'a> Program<'a> {
                     let scalar = match op {
                         ScalarOperation::Copy(source) => self.frame[*source],
                         ScalarOperation::Literal(literal) => literal.evaluate(),
-                        _ => todo!("Evaluate scalar operator"),
+                        ScalarOperation::Unary { operator, operand } => {
+                            let operand = self.frame[*operand];
+
+                            match operator {
+                                UnaryOperator::Not => sqlite_not(operand),
+                                UnaryOperator::Plus => operand,
+                            }
+                        }
+                        ScalarOperation::Binary {
+                            left,
+                            operator,
+                            right,
+                        } => evaluate_binary_operator(
+                            &self.frame,
+                            self.frame[*left],
+                            *operator,
+                            self.frame[*right],
+                        )?,
+                        ScalarOperation::FunctionCall { function, inputs } => {
+                            function(inputs, &self.frame)?
+                        }
+                        ScalarOperation::Cast { operand, cast_as } => {
+                            let operand = self.frame[*operand];
+                            cast(operand, *cast_as, self.frame.arena)
+                        }
+                        ScalarOperation::ScalarIn { target, r#in } => {
+                            scalar_in(&self.frame, *target, r#in)
+                        }
+                        ScalarOperation::Between { value, low, high } => {
+                            between(&self.frame, *value, *low, *high)
+                        }
                     };
 
                     self.frame[*output_slot] = scalar;

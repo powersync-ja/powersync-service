@@ -8,7 +8,7 @@ use bson::{
     RawBinaryRef, RawBsonRef, RawDbPointerRef, RawJavaScriptCodeWithScopeRef, RawRegexRef,
     error::Error, spec::BinarySubtype,
 };
-use bumpalo::{Bump, collections::Vec};
+use bumpalo::Bump;
 use serde::{
     Serialize, Serializer,
     ser::{SerializeMap, SerializeSeq},
@@ -16,7 +16,11 @@ use serde::{
 use thiserror::Error;
 use time::UtcDateTime;
 
-use crate::sync_plan::{CompatibilityContext, SqliteValue, TimeValuePrecision, evaluation::Frame};
+use crate::sync_plan::{
+    CompatibilityContext, SqliteValue, TimeValuePrecision,
+    date_time::{FormatDate, is_valid_js_date_millis},
+    evaluation::Frame,
+};
 
 /// An error decoding a BSON source row.
 #[derive(Error, Debug)]
@@ -112,7 +116,7 @@ impl<'a> SqliteValueFromBson<'a> {
             RawBsonRef::ObjectId(oid) => SqliteValue::Text(self.display(Hex(&oid.bytes()))),
             RawBsonRef::Timestamp(ts) => timestamp(ts),
             RawBsonRef::DateTime(date) => {
-                let date = FormatDate::from_bson(date, self.date_mode)?;
+                let date = bson_to_date(date, self.date_mode)?;
                 SqliteValue::Text(self.display(date))
             }
             RawBsonRef::Binary(binary) => {
@@ -130,9 +134,7 @@ impl<'a> SqliteValueFromBson<'a> {
             | RawBsonRef::RegularExpression(_)
             | RawBsonRef::JavaScriptCode(_)
             | RawBsonRef::DbPointer(_)
-            | RawBsonRef::JavaScriptCodeWithScope(_) => {
-                SqliteValue::Text(self.nested_json(value, 0)?)
-            }
+            | RawBsonRef::JavaScriptCodeWithScope(_) => self.nested_json(value, 0)?,
         })
     }
 
@@ -141,31 +143,30 @@ impl<'a> SqliteValueFromBson<'a> {
         bumpalo::format!(in self.arena, "{}", value).into_bump_str()
     }
 
-    fn nested_json(&self, value: RawBsonRef<'a>, depth: usize) -> Result<&'a str, BsonSourceError> {
+    fn nested_json(
+        &self,
+        value: RawBsonRef<'a>,
+        depth: usize,
+    ) -> Result<SqliteValue<'a>, BsonSourceError> {
         let context = NestedContext {
             options: self,
             error: Cell::new(None),
         };
-        let mut serializer = serde_json::Serializer::new(Vec::new_in(self.arena));
 
-        let result = SerializeNestedValue {
-            value,
-            context: &context,
-            depth,
-        }
-        .serialize(&mut serializer);
-        if let Err(e) = result {
+        SqliteValue::json_text(
+            context.options.arena,
+            SerializeNestedValue {
+                value,
+                context: &context,
+                depth,
+            },
+        )
+        .map_err(|e| {
             // Prefer the original error over the opaque serde_json error wrapping it.
-            return Err(context
+            context
                 .error
                 .take()
-                .unwrap_or(BsonSourceError::WritingJson(e)));
-        }
-
-        let bytes = serializer.into_inner().into_bump_slice();
-        Ok(unsafe {
-            // Safety: serde_json writes valid utf-8
-            str::from_utf8_unchecked(bytes)
+                .unwrap_or(BsonSourceError::WritingJson(e))
         })
     }
 }
@@ -278,7 +279,7 @@ impl Serialize for SerializeNestedValue<'_, '_, '_> {
             }
             RawBsonRef::ObjectId(oid) => serializer.collect_str(&Hex(&oid.bytes())),
             RawBsonRef::DateTime(date) => {
-                let date = FormatDate::from_bson(date, options.date_mode)
+                let date = bson_to_date(date, options.date_mode)
                     .map_err(|e| self.context.fail::<S::Error>(e))?;
                 serializer.collect_str(&date)
             }
@@ -336,7 +337,7 @@ impl Serialize for SerializeNestedValue<'_, '_, '_> {
                     scope: Some(Self {
                         value: RawBsonRef::Document(scope),
                         context: self.context,
-                        depth: self.depth,
+                        depth: self.depth + 1,
                     }),
                 }
                 .serialize(serializer)
@@ -438,60 +439,29 @@ impl Display for Uuid<'_> {
     }
 }
 
-/// Formats an UTC date value like JavaScript (https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-date-time-string-format).
-struct FormatDate {
-    time: UtcDateTime,
+fn bson_to_date(
+    source: bson::DateTime,
     mode: DateRenderMode,
-}
-
-impl FormatDate {
-    fn from_bson(source: bson::DateTime, mode: DateRenderMode) -> Result<Self, BsonSourceError> {
-        // The JavaScript implementation rejects values for which getTime() returns NaN, which is
-        // the case above 8.64e15, https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-timeclip.
-        const MAX_JS_DATE_MILLIS: i64 = 8_640_000_000_000_000;
-        let millis = source.timestamp_millis();
-        if !(-MAX_JS_DATE_MILLIS..=MAX_JS_DATE_MILLIS).contains(&millis) {
-            return Err(BsonSourceError::DateOutOfRange(millis));
-        }
-
-        let nanos = (millis as i128) * 1_000_000;
-        let Ok(time) = UtcDateTime::from_unix_timestamp_nanos(nanos) else {
-            return Err(BsonSourceError::DateOutOfRange(millis));
-        };
-
-        Ok(Self { time, mode })
+) -> Result<FormatDate, BsonSourceError> {
+    let millis = source.timestamp_millis();
+    if !is_valid_js_date_millis(millis.into()) {
+        return Err(BsonSourceError::DateOutOfRange(millis));
     }
-}
 
-impl Display for FormatDate {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let year = self.time.year();
-        if (0..=9999).contains(&year) {
-            write!(f, "{:04}", year)?;
-        } else {
-            // Expanded Years format, https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-expanded-years
-            let sign = if year < 0 { '-' } else { '+' };
-            write!(f, "{sign}{:06}", year.unsigned_abs())?;
-        }
+    let nanos = (millis as i128) * 1_000_000;
+    let Ok(time) = UtcDateTime::from_unix_timestamp_nanos(nanos) else {
+        return Err(BsonSourceError::DateOutOfRange(millis));
+    };
 
-        let separator = if self.mode == DateRenderMode::LegacyMilliseconds {
+    Ok(FormatDate {
+        time,
+        separator: if mode == DateRenderMode::LegacyMilliseconds {
             ' '
         } else {
             'T'
-        };
-
-        write!(
-            f,
-            "-{:02}-{:02}{separator}{:02}:{:02}:{:02}",
-            u8::from(self.time.month()),
-            self.time.day(),
-            self.time.hour(),
-            self.time.minute(),
-            self.time.second(),
-        )?;
-        if self.mode != DateRenderMode::IsoSeconds {
-            write!(f, ".{:03}", self.time.millisecond())?;
-        }
-        f.write_char('Z')
-    }
+        },
+        include_millis: mode != DateRenderMode::IsoSeconds,
+        utc_suffix: true,
+        expanded_negative_years: true,
+    })
 }

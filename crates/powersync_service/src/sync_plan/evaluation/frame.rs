@@ -1,8 +1,15 @@
-use std::ops::{Index, IndexMut};
+use std::{
+    cell::RefCell,
+    ops::{Index, IndexMut},
+};
 
 use bumpalo::{Bump, collections::Vec};
 
-use crate::sync_plan::{CompatibilityContext, SqliteValue, Symbol, processor_group::Slot};
+use crate::sync_plan::{
+    CompatibilityContext, SqliteValue, Symbol,
+    operators::json::{FrameJsonValue, JsonCache},
+    processor_group::Slot,
+};
 
 /// State for evaluating a single source row.
 pub struct Frame<'a> {
@@ -13,6 +20,7 @@ pub struct Frame<'a> {
     /// Values for [Slot::Internal], written by instructions of the processor being evaluated.
     internals: &'a mut [SqliteValue<'a>],
     pub star_columns: Vec<'a, StarColumn<'a>>,
+    json_cache: RefCell<JsonCache<'a, 8>>,
 }
 
 impl<'a> Frame<'a> {
@@ -28,11 +36,20 @@ impl<'a> Frame<'a> {
             inputs: arena.alloc_slice_fill_default(num_inputs as usize),
             internals: arena.alloc_slice_fill_default(num_internals as usize),
             star_columns: Vec::new_in(arena),
+            json_cache: Default::default(),
         }
     }
 
     pub fn clear_internals(&mut self) {
         self.internals.fill(SqliteValue::default());
+    }
+
+    pub fn lookup_or_parse_json(
+        &self,
+        json: &'a str,
+    ) -> Result<&'a FrameJsonValue<'a>, serde_json::Error> {
+        let mut cache = self.json_cache.borrow_mut();
+        cache.lookup_json(json, self)
     }
 }
 
