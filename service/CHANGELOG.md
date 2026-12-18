@@ -1,5 +1,23 @@
 # @powersync/service-image
 
+## 1.32.2
+
+### Patch Changes
+
+- Updated dependencies [f5ab397]
+- Updated dependencies [2c5a8a3]
+  - @powersync/service-module-mongodb-storage@0.28.2
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-core@1.32.2
+  - @powersync/service-module-convex@0.4.16
+  - @powersync/service-module-mongodb@0.24.2
+  - @powersync/service-module-mssql@0.10.17
+  - @powersync/service-module-mysql@0.16.17
+  - @powersync/service-module-postgres@0.23.16
+  - @powersync/service-module-core@0.3.11
+  - @powersync/service-module-postgres-storage@0.19.16
+  - @powersync/service-rsocket-router@0.3.6
+
 ## 1.32.1
 
 ### Patch Changes
