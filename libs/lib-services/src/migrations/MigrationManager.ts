@@ -45,11 +45,10 @@ export class MigrationManager<Generics extends MigrationAgentGenerics = Migratio
 
     const state = await agent.store.load();
     const lastDirections = getLastMigrationDirections(state);
-    const pending = required.map(({ name }) => name).filter((name) => lastDirections.get(name) !== defs.Direction.Up);
-    if (pending.length > 0) {
-      planMigrations(required, defs.Direction.Up, state, lastDirections);
+    if (required.every(({ name }) => lastDirections.get(name) === defs.Direction.Up)) {
+      return [];
     }
-    return pending;
+    return planMigrations(required, defs.Direction.Up, state, lastDirections).map(({ name }) => name);
   }
 
   async migrate(params: MigrationParams<Generics>) {

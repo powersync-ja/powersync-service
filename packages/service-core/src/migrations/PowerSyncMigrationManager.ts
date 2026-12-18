@@ -34,6 +34,7 @@ export abstract class AbstractPowerSyncMigrationAgent extends framework.Abstract
         const module = await import(pathToFileURL(path.resolve(migrationsDir, migration)).href);
         return {
           name: path.basename(migration).replace(path.extname(migration), ''),
+          allowMissing: module.allowMissing === true,
           up: module.up,
           down: module.down
         };
