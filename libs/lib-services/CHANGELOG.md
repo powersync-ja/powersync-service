@@ -1,5 +1,11 @@
 # @powersync/lib-services-framework
 
+## 0.10.11
+
+### Patch Changes
+
+- 2c5a8a3: Fix overly-strict migration check that rejected state for instances that previously upgraded from v1.15.8.
+
 ## 0.10.10
 
 ### Patch Changes

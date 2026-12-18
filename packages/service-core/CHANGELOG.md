@@ -1,5 +1,14 @@
 # @powersync/service-core
 
+## 1.32.2
+
+### Patch Changes
+
+- 2c5a8a3: Fix overly-strict migration check that rejected state for instances that previously upgraded from v1.15.8.
+- Updated dependencies [2c5a8a3]
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-rsocket-router@0.3.6
+
 ## 1.32.1
 
 ### Patch Changes

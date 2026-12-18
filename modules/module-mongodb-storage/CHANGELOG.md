@@ -1,5 +1,16 @@
 # @powersync/service-module-mongodb-storage
 
+## 0.28.2
+
+### Patch Changes
+
+- f5ab397: Return the highest `client_id` when reading managed write checkpoints with duplicate `user_id` rows.
+- 2c5a8a3: Fix overly-strict migration check that rejected state for instances that previously upgraded from v1.15.8.
+- Updated dependencies [2c5a8a3]
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-core@1.32.2
+  - @powersync/lib-service-mongodb@0.7.2
+
 ## 0.28.1
 
 ### Patch Changes

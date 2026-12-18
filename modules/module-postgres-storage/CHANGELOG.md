@@ -1,5 +1,14 @@
 # @powersync/service-module-postgres-storage
 
+## 0.19.16
+
+### Patch Changes
+
+- Updated dependencies [2c5a8a3]
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-core@1.32.2
+  - @powersync/lib-service-postgres@0.5.14
+
 ## 0.19.15
 
 ### Patch Changes
