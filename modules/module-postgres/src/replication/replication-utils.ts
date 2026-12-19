@@ -60,7 +60,8 @@ export async function getAllColumns(db: pgwire.PgClient, relationId: number): Pr
 
 export async function getReplicationIdentityColumns(
   db: pgwire.PgClient,
-  relationId: number
+  relationId: number,
+  options?: { usePrimaryKeyForFullIdentity?: boolean }
 ): Promise<ReplicaIdentityResult> {
   const rows = await lib_postgres.retriedQuery(db, {
     statement: `SELECT CASE relreplident
@@ -77,6 +78,12 @@ WHERE oid = $1::oid LIMIT 1`,
   if (idType == 'nothing' || idType == null) {
     return { replicationIdentity: 'nothing', replicationColumns: [] };
   } else if (idType == 'full') {
+    if (options?.usePrimaryKeyForFullIdentity) {
+      const primaryKeyColumns = await getPrimaryKeyColumns(db, relationId, 'primary');
+      if (primaryKeyColumns.length > 0) {
+        return { replicationIdentity: 'full', replicationColumns: primaryKeyColumns };
+      }
+    }
     return { replicationIdentity: 'full', replicationColumns: await getAllColumns(db, relationId) };
   } else if (idType == 'default') {
     return {

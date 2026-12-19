@@ -33,6 +33,21 @@ describe('Postgres connection config', () => {
     }
   );
 
+  describe('replica_identity_full_use_primary_key', () => {
+    test('defaults to false', () => {
+      expect(normalizeConnectionConfig(BASE_CONFIG).replica_identity_full_use_primary_key).toBe(false);
+    });
+
+    test('passes through when enabled', () => {
+      const normalized = normalizeConnectionConfig({
+        ...BASE_CONFIG,
+        replica_identity_full_use_primary_key: true
+      });
+
+      expect(normalized.replica_identity_full_use_primary_key).toBe(true);
+    });
+  });
+
   describe('snapshot_socket_timeout', () => {
     test('normalizes snapshot socket timeout from seconds to milliseconds', () => {
       const normalized = normalizeConnectionConfig({ ...BASE_CONFIG, snapshot_socket_timeout: 90 });
