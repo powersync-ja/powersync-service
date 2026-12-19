@@ -433,12 +433,11 @@ export class MongoSnapshotter {
     }
 
     await this.snapshotTable(writer, table);
+    // Flush any remaining buffered ops before marking the table done, without calling
+    // commit() so concurrent streaming transactions are not split across checkpoints.
+    await writer.flush();
     const noCheckpointBefore = await this.checkpointImplementation.createStandaloneCheckpoint();
     await writer.markTableSnapshotDone([table], noCheckpointBefore);
-
-    // This commit durably records the persisted ops, so a later checkpoint covers them.
-    const resumeLsn = writer.resumeFromLsn ?? MongoLSN.ZERO.comparable;
-    await writer.commit(resumeLsn);
 
     this.logger.info(`Flushed snapshot at ${writer.last_flushed_op}`);
   }
