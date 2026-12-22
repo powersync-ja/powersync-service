@@ -223,7 +223,7 @@ bucket_definitions:
     const firstTodoOp = data[1];
     const parsedData = JSONBig.parse(firstTodoOp.data!) as Record<string, unknown>;
 
-    (expect(typeof parsedData.uuid).eq('string'),
+    expect(typeof parsedData.uuid).eq('string'),
       expect(typeof parsedData.description).eq('string'),
       expect(typeof parsedData.list_uuid).eq('string'),
       expect(typeof parsedData.description).eq('string'),
@@ -243,7 +243,7 @@ bucket_definitions:
       expect(typeof parsedData.assigned_users).eq('string'), //array
       expect(typeof parsedData.details).eq('string'),
       expect(typeof parsedData.explicit_null).eq('object'), // null
-      expect(typeof parsedData.archived_at).eq('string')); // '2026-05-14T00:00:00.000Z',
+      expect(typeof parsedData.archived_at).eq('string'); // '2026-05-14T00:00:00.000Z',
   });
 
   /**
@@ -325,7 +325,7 @@ bucket_definitions:
     const firstTodoOp = data[3];
     const parsedData = JSONBig.parse(firstTodoOp.data!) as Record<string, unknown>;
 
-    (expect(typeof parsedData.uuid).eq('string'),
+    expect(typeof parsedData.uuid).eq('string'),
       expect(typeof parsedData.description).eq('string'),
       expect(typeof parsedData.list_uuid).eq('string'),
       expect(typeof parsedData.description).eq('string'),
@@ -345,7 +345,7 @@ bucket_definitions:
       expect(typeof parsedData.assigned_users).eq('string'), //array
       expect(typeof parsedData.details).eq('string'),
       expect(typeof parsedData.explicit_null).eq('object'), // null
-      expect(typeof parsedData.archived_at).eq('string')); // '2026-05-14T00:00:00.000Z',
+      expect(typeof parsedData.archived_at).eq('string'); // '2026-05-14T00:00:00.000Z',
   });
 
   test('Replication for tables not in the sync rules are ignored', async () => {

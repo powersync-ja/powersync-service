@@ -124,11 +124,9 @@ export function generateSyncPlanFunctions(compatibility: CompatibilityContext): 
   };
 }
 
-class ExpressionToJavaScriptFunction implements ExpressionVisitor<
-  number | TableValuedFunctionOutput,
-  ExpressionImplementation,
-  null
-> {
+class ExpressionToJavaScriptFunction
+  implements ExpressionVisitor<number | TableValuedFunctionOutput, ExpressionImplementation, null>
+{
   constructor(readonly functions: Record<string, SqlFunction>) {}
 
   compile(expr: SqlExpression<number | TableValuedFunctionOutput>): ExpressionImplementation {

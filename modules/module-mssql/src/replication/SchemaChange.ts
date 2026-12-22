@@ -72,4 +72,8 @@ export interface MissingCaptureInstanceChange extends SchemaChangeBase<SchemaCha
 }
 
 export type SchemaChange =
-  TableRenameChange | TableDropChange | TableColumnChanges | NewCaptureInstanceChange | MissingCaptureInstanceChange;
+  | TableRenameChange
+  | TableDropChange
+  | TableColumnChanges
+  | NewCaptureInstanceChange
+  | MissingCaptureInstanceChange;

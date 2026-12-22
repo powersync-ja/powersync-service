@@ -32,9 +32,9 @@ type ExecuteParams = RunMigrationParams & {
 
 export const DEFAULT_MAX_LOCK_WAIT_MS = 3 * 60 * 1000; // 3 minutes
 
-export abstract class AbstractMigrationAgent<
-  Generics extends MigrationAgentGenerics = MigrationAgentGenerics
-> implements AsyncDisposable {
+export abstract class AbstractMigrationAgent<Generics extends MigrationAgentGenerics = MigrationAgentGenerics>
+  implements AsyncDisposable
+{
   abstract get store(): defs.MigrationStore;
   abstract get locks(): LockManager;
 

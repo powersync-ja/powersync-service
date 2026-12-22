@@ -154,7 +154,9 @@ export class ChunkedSnapshotQuery implements SnapshotQuery {
 
       if (chunk.rows.length > 0) {
         this.lastKey = PgType.decode(chunk.rows[chunk.rows.length - 1].raw[primaryKeyIndex], typeOid) as
-          string | bigint | null;
+          | string
+          | bigint
+          | null;
       }
       yield chunk;
     }

@@ -5,13 +5,13 @@ import { MicroValidator } from '../schema/definitions.js';
  * Subset of HTTP methods used in route definitions
  */
 export enum HTTPMethod {
-  DELETE = 'DELETE',
-  GET = 'GET',
-  HEAD = 'HEAD',
-  PATCH = 'PATCH',
-  POST = 'POST',
-  PUT = 'PUT',
-  OPTIONS = 'OPTIONS'
+  'DELETE' = 'DELETE',
+  'GET' = 'GET',
+  'HEAD' = 'HEAD',
+  'PATCH' = 'PATCH',
+  'POST' = 'POST',
+  'PUT' = 'PUT',
+  'OPTIONS' = 'OPTIONS'
 }
 
 /**

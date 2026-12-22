@@ -756,11 +756,13 @@ export class ChangeStream {
                   );
                 }
 
-                if (!(
-                  changeDocument.operationType == 'insert' ||
-                  changeDocument.operationType == 'update' ||
-                  changeDocument.operationType == 'replace'
-                )) {
+                if (
+                  !(
+                    changeDocument.operationType == 'insert' ||
+                    changeDocument.operationType == 'update' ||
+                    changeDocument.operationType == 'replace'
+                  )
+                ) {
                   continue;
                 }
 

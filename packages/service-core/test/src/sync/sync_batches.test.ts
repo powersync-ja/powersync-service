@@ -60,7 +60,7 @@ function fixture() {
 
 function bsonDocuments(buffer: Buffer) {
   const documents = [];
-  for (let offset = 0; offset < buffer.length;) {
+  for (let offset = 0; offset < buffer.length; ) {
     const length = buffer.readInt32LE(offset);
     documents.push(deserialize(buffer.subarray(offset, offset + length), { promoteBuffers: true }));
     offset += length;
