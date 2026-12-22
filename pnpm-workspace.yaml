@@ -27,6 +27,9 @@ allowBuilds:
   # These need install scripts to download/build native modules
   esbuild: false
 
+# There's a cycle between service-core and service-core-tests
+ignoreWorkspaceCycles: true
+
 overrides:
   # Convex pins ws; keep its CLI on the patched version used by this workspace.
   'convex>ws': '^8.22.0'
