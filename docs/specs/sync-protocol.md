@@ -92,7 +92,7 @@ Format:
 {
   partial_checkpoint_complete: {
     last_op_id: OpId;
-    priority: BucketPriority /* 0 | 1 | 2 | 3 */;
+    priority: BucketPriority; /* 0 | 1 | 2 | 3 */
   }
 }
 ```

@@ -132,9 +132,8 @@ export function mongoReplicationSource(): ReplicationBenchmarkSourceSelection {
           adapter,
           createChildDescriptor() {
             return {
-              moduleUrl: import.meta.resolve(
-                '../implementations/replication/mongodb/MongoReplicationChildImplementation.js'
-              ),
+              moduleUrl: import.meta
+                .resolve('../implementations/replication/mongodb/MongoReplicationChildImplementation.js'),
               exportName: 'MongoReplicationChildImplementation',
               constructorArgs: [adapter.sourceConfig]
             };
@@ -156,9 +155,8 @@ export function postgresReplicationSource(): ReplicationBenchmarkSourceSelection
           adapter,
           createChildDescriptor() {
             return {
-              moduleUrl: import.meta.resolve(
-                '../implementations/replication/postgres/PostgresReplicationChildImplementation.js'
-              ),
+              moduleUrl: import.meta
+                .resolve('../implementations/replication/postgres/PostgresReplicationChildImplementation.js'),
               exportName: 'PostgresReplicationChildImplementation',
               constructorArgs: [adapter.sourceConfig]
             };

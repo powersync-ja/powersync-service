@@ -27,8 +27,7 @@ import { SyncStorageWriteCheckpointAPI } from './WriteCheckpointAPI.js';
  * parameter lookup rows, and write-checkpoint acknowledgements.
  */
 export interface SyncRulesBucketStorage
-  extends ObserverClient<SyncRulesBucketStorageListener>,
-    SyncStorageWriteCheckpointAPI {
+  extends ObserverClient<SyncRulesBucketStorageListener>, SyncStorageWriteCheckpointAPI {
   readonly replicationStreamId: number;
   readonly replicationStreamName: string;
   readonly storageConfig: StorageVersionConfig;

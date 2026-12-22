@@ -528,9 +528,7 @@ export interface SerializedTableProcessorTableValuedFunctionOutput {
 }
 
 export type SerializedTableProcessorData =
-  | ColumnSqlParameterValue
-  | RowMetadataSqlValue
-  | SerializedTableProcessorTableValuedFunctionOutput;
+  ColumnSqlParameterValue | RowMetadataSqlValue | SerializedTableProcessorTableValuedFunctionOutput;
 
 export interface SerializedPartitionKey {
   expr: SqlExpression<SerializedTableProcessorData>;

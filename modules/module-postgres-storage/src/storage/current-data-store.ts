@@ -11,9 +11,7 @@ const LookupKeyCodec = pick(models.V1CurrentData, ['source_key', 'source_table']
 
 export type TruncateCurrentDataRow = t.Decoded<typeof TruncateCurrentDataCodec>;
 export type CurrentDataLookupRow =
-  | t.Decoded<typeof LookupKeyCodec>
-  | t.Decoded<typeof models.V1CurrentData>
-  | t.Decoded<typeof models.V3CurrentData>;
+  t.Decoded<typeof LookupKeyCodec> | t.Decoded<typeof models.V1CurrentData> | t.Decoded<typeof models.V3CurrentData>;
 
 export const V1_CURRENT_DATA_TABLE = 'current_data';
 export const V3_CURRENT_DATA_TABLE = 'v3_current_data';

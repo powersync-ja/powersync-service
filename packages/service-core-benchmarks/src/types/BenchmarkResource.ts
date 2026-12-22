@@ -3,11 +3,7 @@ import { BenchmarkIterationDescriptor } from './BenchmarkIteration.js';
 import { BenchmarkScenario } from './BenchmarkScenario.js';
 
 export type BenchmarkResourceComponent =
-  | 'service'
-  | 'source_database'
-  | 'storage_database'
-  | 'drain_client'
-  | 'load_generator';
+  'service' | 'source_database' | 'storage_database' | 'drain_client' | 'load_generator';
 
 export interface ResourceMonitorResult {
   component: BenchmarkResourceComponent;

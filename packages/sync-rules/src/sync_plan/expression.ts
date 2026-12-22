@@ -35,24 +35,7 @@ export type UnaryExpression<Data> = {
 };
 
 export type BinaryOperator =
-  | 'or'
-  | 'and'
-  | '='
-  | 'is'
-  | '<'
-  | '<='
-  | '>'
-  | '>='
-  | '&'
-  | '|'
-  | '<<'
-  | '>>'
-  | '+'
-  | '-'
-  | '*'
-  | '/'
-  | '%'
-  | '||';
+  'or' | 'and' | '=' | 'is' | '<' | '<=' | '>' | '>=' | '&' | '|' | '<<' | '>>' | '+' | '-' | '*' | '/' | '%' | '||';
 
 /**
  * A binary expression in SQLite, `$left $op $right`.

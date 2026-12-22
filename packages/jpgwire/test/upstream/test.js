@@ -96,7 +96,7 @@ export function setup({ pgconnection, pgpool, test }) {
           statement: /*sql*/ `do $$ begin raise notice 'sample message'; end $$`
         },
         {
-          statement: String.raw/*sql*/ `select $1 a, $2 b`,
+          statement: String.raw /*sql*/ `select $1 a, $2 b`,
           binary: [false, true],
           params: [
             { type: 'int4', value: Uint8Array.of(1, 2, 3, 4) }, // binary param
@@ -408,7 +408,7 @@ export function setup({ pgconnection, pgpool, test }) {
   }
 
   test('type decode', async (_) => {
-    const statement = String.raw/*sql*/ `
+    const statement = String.raw /*sql*/ `
       select null,
       true, false,
       'hello'::text,
@@ -487,7 +487,7 @@ export function setup({ pgconnection, pgpool, test }) {
   test('bytea decode escape formated', async (_) => {
     const conn = pgconnection('postgres://pgwire@pg:5432/postgres');
     try {
-      const [val] = await conn.query(String.raw/*sql*/ `
+      const [val] = await conn.query(String.raw /*sql*/ `
         set bytea_output = escape;
         select bytea 'hello\\'
           '\000\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017'
@@ -1984,7 +1984,7 @@ export function setup({ pgconnection, pgpool, test }) {
     async function server() {
       const conn = pgconnection('postgres://pgwire@pg:5432/postgres');
       try {
-        await conn.query(String.raw/*sql*/ `
+        await conn.query(String.raw /*sql*/ `
           select pg_sleep(4);
           set statement_timeout = '10s';
           create temp table _out (ln text);

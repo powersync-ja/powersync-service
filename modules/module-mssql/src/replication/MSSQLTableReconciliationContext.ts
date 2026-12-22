@@ -25,5 +25,4 @@ export type MSSQLReadyTableReconciliationContext = BaseMSSQLTableReconciliationC
 };
 
 export type MSSQLTableReconciliationContext =
-  | MSSQLUnavailableTableReconciliationContext
-  | MSSQLReadyTableReconciliationContext;
+  MSSQLUnavailableTableReconciliationContext | MSSQLReadyTableReconciliationContext;

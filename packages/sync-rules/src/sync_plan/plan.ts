@@ -101,9 +101,7 @@ export interface TableProcessorTableValuedFunctionOutput {
  * references to outputs of joined {@link TableProcessor#tableValuedFunctions}.
  */
 export type TableProcessorData =
-  | ColumnSqlParameterValue
-  | RowMetadataSqlValue
-  | TableProcessorTableValuedFunctionOutput;
+  ColumnSqlParameterValue | RowMetadataSqlValue | TableProcessorTableValuedFunctionOutput;
 
 /**
  * A scalar partition key evaluates to a single value in the source or parameter row. For instance, a stream definition
@@ -275,10 +273,7 @@ export interface RequestSqlParameterValue {
 }
 
 export type SqlParameterValue =
-  | ColumnSqlParameterValue
-  | RowMetadataSqlValue
-  | RequestSqlParameterValue
-  | TableProcessorTableValuedFunctionOutput;
+  ColumnSqlParameterValue | RowMetadataSqlValue | RequestSqlParameterValue | TableProcessorTableValuedFunctionOutput;
 
 /**
  * A lookup returning multiple rows when instantiated.

@@ -2,9 +2,9 @@ import { AbstractMigrationAgent, MigrationAgentGenerics, MigrationParams } from 
 import * as defs from './migration-definitions.js';
 import { getLastMigrationDirections, planMigrations } from './migration-history.js';
 
-export class MigrationManager<Generics extends MigrationAgentGenerics = MigrationAgentGenerics>
-  implements AsyncDisposable
-{
+export class MigrationManager<
+  Generics extends MigrationAgentGenerics = MigrationAgentGenerics
+> implements AsyncDisposable {
   private migrations: defs.Migration<Generics['MIGRATION_CONTEXT']>[];
   private _agent: AbstractMigrationAgent<Generics> | null;
 

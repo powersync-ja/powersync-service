@@ -168,8 +168,7 @@ function shouldReplaceManagedWriteCheckpoint(
 }
 
 export type SyncStorageLastWriteCheckpointFilters =
-  | SyncStorageCustomWriteCheckpointFilters
-  | ManagedWriteCheckpointFilters;
+  SyncStorageCustomWriteCheckpointFilters | ManagedWriteCheckpointFilters;
 export type LastWriteCheckpointFilters = CustomWriteCheckpointFilters | ManagedWriteCheckpointFilters;
 
 /** Configures checkpoint ownership and generation for a storage instance. */

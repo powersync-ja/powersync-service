@@ -555,19 +555,16 @@ describe('blocking merge cleanup', () => {
   test('collects multiple cleanup errors, including synchronous failures', async () => {
     const errors = [new Error('first cleanup failed'), new Error('second cleanup failed')];
     const closed: number[] = [];
-    const sources = errors.map(
-      (error, index): IterableSource<number> =>
-        () => ({
-          [Symbol.asyncIterator]: () => ({
-            next: async () => ({ done: false, value: index }),
-            return: () => {
-              closed.push(index);
-              if (index === 0) throw error;
-              return Promise.reject(error);
-            }
-          })
-        })
-    );
+    const sources = errors.map((error, index): IterableSource<number> => () => ({
+      [Symbol.asyncIterator]: () => ({
+        next: async () => ({ done: false, value: index }),
+        return: () => {
+          closed.push(index);
+          if (index === 0) throw error;
+          return Promise.reject(error);
+        }
+      })
+    }));
     const iter = mergeAsyncIterables(sources)[Symbol.asyncIterator]();
     await iter.next();
     await expect(iter.return!()).rejects.toMatchObject({ errors, cause: errors[0] });
