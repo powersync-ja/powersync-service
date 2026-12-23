@@ -1,5 +1,5 @@
 ---
-'@powersync/service-rust-types': patch
+'@powersync/service-core': patch
 ---
 
-Allow explicitly configured external native addons to load in strict Bun standalone executables, preserving the regular module loader on Node.js and Bun.
+Warn on failure to load the optional Rust addon and continue service initialization without it. Features that explicitly require Rust evaluation still fail if the addon is unavailable.
