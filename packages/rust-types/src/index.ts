@@ -1,14 +1,40 @@
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Logger } from 'winston';
 
 const require = createRequire(import.meta.url);
+const externalAddons = new Map<string, typeof RustAddon>();
 
 /**
  * Loads the PowerSync Service Node addon from the given `.node` file.
  */
 export function loadRustAddon(addonPath: string): typeof RustAddon {
-  return require(path.resolve(addonPath)) as typeof RustAddon;
+  const resolved = path.resolve(addonPath);
+  try {
+    return require(resolved) as typeof RustAddon;
+  } catch (error) {
+    // Strict standalone executables cannot resolve external modules via require().
+    // The explicitly configured native addon can still be loaded by the native loader.
+    if (
+      !process.versions.bun ||
+      (error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND' ||
+      path.extname(resolved) !== '.node' ||
+      !existsSync(resolved)
+    ) {
+      throw error;
+    }
+
+    const canonicalPath = realpathSync(resolved);
+    let addon = externalAddons.get(canonicalPath);
+    if (!addon) {
+      const nativeModule = { exports: {} };
+      process.dlopen(nativeModule, canonicalPath);
+      addon = nativeModule.exports as typeof RustAddon;
+      externalAddons.set(canonicalPath, addon);
+    }
+    return addon;
+  }
 }
 
 /**
