@@ -11,6 +11,11 @@ import { NOTIFICATION_CHANNEL, STORAGE_SCHEMA_NAME } from '../utils/db.js';
 import { PostgresSyncRulesStorage } from './PostgresSyncRulesStorage.js';
 import { PostgresPersistedReplicationStream } from './sync-rules/PostgresPersistedSyncConfigContent.js';
 
+/**
+ * There are normally at most a few live rows: active, processing, and stopped ones waiting for cleanup.
+ */
+const MAX_CACHED_SYNC_CONFIGS = 4;
+
 export interface PostgresBucketStorageOptions extends storage.BucketStorageFactoryOptions {
   config: NormalizedPostgresStorageConfig;
   replicationStreamNamePrefix: string;
@@ -24,6 +29,13 @@ export class PostgresBucketStorageFactory extends storage.BucketStorageFactory<P
   public readonly replicationStreamNamePrefix: string;
 
   private activeStorageCache: storage.SyncRulesBucketStorage | undefined;
+
+  /**
+   * The large columns of recently used rows, by slot name. These columns are only written on insert.
+   *
+   * The key is the slot name rather than the id, since ids restart if the storage is re-created.
+   */
+  private syncConfigContentCache = new Map<string, Pick<models.SyncRulesDecoded, 'content' | 'sync_plan'>>();
 
   constructor(protected options: PostgresBucketStorageOptions) {
     super(options);
@@ -332,26 +344,91 @@ export class PostgresBucketStorageFactory extends storage.BucketStorageFactory<P
   }
 
   async getActiveSyncConfig(): Promise<storage.ResolvedSyncConfig | null> {
-    const activeRow = await this.db.sql`
-      SELECT
-        *
-      FROM
-        sync_rules
-      WHERE
-        state = ${{ value: storage.SyncRuleState.ACTIVE, type: 'varchar' }}
-        OR state = ${{ value: storage.SyncRuleState.ERRORED, type: 'varchar' }}
-      ORDER BY
-        id DESC
-      LIMIT
-        1
-    `
-      .decoded(models.SyncRules)
-      .first();
+    const [activeRow] = await this.loadSyncRules([storage.SyncRuleState.ACTIVE, storage.SyncRuleState.ERRORED], 1);
     if (!activeRow) {
       return null;
     }
 
     return this.resolvedSyncConfigFromRow(activeRow, { cacheActiveStorage: true });
+  }
+
+  /**
+   * Load the rows in the given states, newest first.
+   *
+   * This is called on every replicator refresh, so it must not download `content` and `sync_plan` each time.
+   */
+  private async loadSyncRules(
+    states: storage.SyncRuleState[],
+    limit: number | null = null
+  ): Promise<models.SyncRulesDecoded[]> {
+    // Keep a snapshot of the cache across the query: another poll may evict entries while this one is in flight.
+    const cachedConfigs = new Map(this.syncConfigContentCache);
+    const rows = await this.db.sql`
+      WITH
+        cached_slots AS (
+          SELECT
+            json_array_elements_text(${{ value: JSON.stringify([...cachedConfigs.keys()]), type: 'varchar' }}::json)
+        )
+      SELECT
+        id,
+        state,
+        snapshot_done,
+        snapshot_lsn,
+        last_checkpoint,
+        last_checkpoint_lsn,
+        no_checkpoint_before,
+        slot_name,
+        last_checkpoint_ts,
+        last_keepalive_ts,
+        last_fatal_error,
+        keepalive_op,
+        storage_version,
+        version_label,
+        CASE
+          WHEN slot_name IN (
+            SELECT
+              *
+            FROM
+              cached_slots
+          ) THEN ''
+          ELSE content
+        END AS content,
+        CASE
+          WHEN slot_name IN (
+            SELECT
+              *
+            FROM
+              cached_slots
+          ) THEN NULL
+          ELSE sync_plan
+        END AS sync_plan
+      FROM
+        sync_rules
+      WHERE
+        state IN (
+          SELECT
+            json_array_elements_text(${{ value: JSON.stringify(states), type: 'varchar' }}::json)
+        )
+      ORDER BY
+        id DESC
+      LIMIT
+        ${{ value: limit, type: 'int4' }}
+    `
+      .decoded(models.SyncRules)
+      .rows();
+
+    for (const row of rows) {
+      const cached = cachedConfigs.get(row.slot_name);
+      if (cached != null) {
+        Object.assign(row, cached);
+      } else {
+        this.syncConfigContentCache.set(row.slot_name, { content: row.content, sync_plan: row.sync_plan });
+        if (this.syncConfigContentCache.size > MAX_CACHED_SYNC_CONFIGS) {
+          this.syncConfigContentCache.delete(this.syncConfigContentCache.keys().next().value!);
+        }
+      }
+    }
+    return rows;
   }
 
   async getDeployingSyncConfig(): Promise<storage.ResolvedSyncConfig | null> {
@@ -374,33 +451,12 @@ export class PostgresBucketStorageFactory extends storage.BucketStorageFactory<P
   }
 
   async getReplicatingReplicationStreams(): Promise<storage.PersistedReplicationStream[]> {
-    const rows = await this.db.sql`
-      SELECT
-        *
-      FROM
-        sync_rules
-      WHERE
-        state = ${{ value: storage.SyncRuleState.ACTIVE, type: 'varchar' }}
-        OR state = ${{ value: storage.SyncRuleState.PROCESSING, type: 'varchar' }}
-    `
-      .decoded(models.SyncRules)
-      .rows();
-
+    const rows = await this.loadSyncRules([storage.SyncRuleState.ACTIVE, storage.SyncRuleState.PROCESSING]);
     return rows.map((row) => new PostgresPersistedReplicationStream(this.db, row));
   }
 
   async getStoppedReplicationStreams(): Promise<storage.PersistedReplicationStream[]> {
-    const rows = await this.db.sql`
-      SELECT
-        *
-      FROM
-        sync_rules
-      WHERE
-        state = ${{ value: storage.SyncRuleState.STOP, type: 'varchar' }}
-    `
-      .decoded(models.SyncRules)
-      .rows();
-
+    const rows = await this.loadSyncRules([storage.SyncRuleState.STOP]);
     return rows.map((row) => new PostgresPersistedReplicationStream(this.db, row));
   }
 
