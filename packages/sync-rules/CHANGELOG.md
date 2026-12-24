@@ -1,5 +1,17 @@
 # @powersync/service-sync-rules
 
+## 0.45.5
+
+### Patch Changes
+
+- c0b7e6a: Fix `%`, `|`, `&`, `<<` and `>>` operators in Sync Streams crashing.
+
+## 0.45.4
+
+### Patch Changes
+
+- e4f7204: Update mongodb driver to 7.10.0.
+
 ## 0.45.3
 
 ### Patch Changes

@@ -1,5 +1,6 @@
 import { AbstractMigrationAgent, MigrationAgentGenerics, MigrationParams } from './AbstractMigrationAgent.js';
 import * as defs from './migration-definitions.js';
+import { getLastMigrationDirections, planMigrations } from './migration-history.js';
 
 export class MigrationManager<Generics extends MigrationAgentGenerics = MigrationAgentGenerics>
   implements AsyncDisposable
@@ -21,6 +22,33 @@ export class MigrationManager<Generics extends MigrationAgentGenerics = Migratio
 
   registerMigrations(migrations: defs.Migration<Generics['MIGRATION_CONTEXT']>[]) {
     this.migrations.push(...migrations);
+  }
+
+  /**
+   * List required migrations that have no successful up execution or were subsequently rolled back.
+   *
+   * Throws a MigrationHistoryError when migrating up would skip or repeat required work.
+   */
+  async getPendingMigrations(): Promise<string[]> {
+    const agent = this._agent;
+    if (agent == null) {
+      if (this.migrations.length === 0) {
+        return [];
+      }
+      throw new Error('A migration agent has not been registered yet.');
+    }
+
+    const required = [...(await agent.loadInternalMigrations()), ...this.migrations];
+    if (required.length === 0) {
+      return [];
+    }
+
+    const state = await agent.store.load();
+    const lastDirections = getLastMigrationDirections(state);
+    if (required.every(({ name }) => lastDirections.get(name) === defs.Direction.Up)) {
+      return [];
+    }
+    return planMigrations(required, defs.Direction.Up, state, lastDirections).map(({ name }) => name);
   }
 
   async migrate(params: MigrationParams<Generics>) {

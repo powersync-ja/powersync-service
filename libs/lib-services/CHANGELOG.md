@@ -1,5 +1,29 @@
 # @powersync/lib-services-framework
 
+## 0.10.11
+
+### Patch Changes
+
+- 2c5a8a3: Fix overly-strict migration check that rejected state for instances that previously upgraded from v1.15.8.
+
+## 0.10.10
+
+### Patch Changes
+
+- Updated dependencies [c0b7e6a]
+  - @powersync/service-sync-rules@0.45.5
+
+## 0.10.9
+
+### Patch Changes
+
+- 32e22cb: Check storage migrations before deploying a new sync config, reprocessing a sync config, or starting a replication job. Report pending, unreadable, and inconsistent migration history with distinct error codes. Existing replication jobs continue receiving heartbeats while new jobs wait.
+- e4f7204: Update mongodb driver to 7.10.0.
+- Updated dependencies [32e22cb]
+- Updated dependencies [e4f7204]
+  - @powersync/service-errors@0.6.4
+  - @powersync/service-sync-rules@0.45.4
+
 ## 0.10.8
 
 ### Patch Changes

@@ -1,5 +1,75 @@
 # @powersync/service-image
 
+## 1.32.2
+
+### Patch Changes
+
+- Updated dependencies [f5ab397]
+- Updated dependencies [2c5a8a3]
+  - @powersync/service-module-mongodb-storage@0.28.2
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-core@1.32.2
+  - @powersync/service-module-convex@0.4.16
+  - @powersync/service-module-mongodb@0.24.2
+  - @powersync/service-module-mssql@0.10.17
+  - @powersync/service-module-mysql@0.16.17
+  - @powersync/service-module-postgres@0.23.16
+  - @powersync/service-module-core@0.3.11
+  - @powersync/service-module-postgres-storage@0.19.16
+  - @powersync/service-rsocket-router@0.3.6
+
+## 1.32.1
+
+### Patch Changes
+
+- 9b9844f: Upgrade `fastify`
+- Updated dependencies [9b9844f]
+  - @powersync/service-core@1.32.1
+  - @powersync/service-module-core@0.3.10
+  - @powersync/service-module-convex@0.4.15
+  - @powersync/service-module-mongodb@0.24.1
+  - @powersync/service-module-mongodb-storage@0.28.1
+  - @powersync/service-module-mssql@0.10.16
+  - @powersync/service-module-mysql@0.16.16
+  - @powersync/service-module-postgres@0.23.15
+  - @powersync/service-module-postgres-storage@0.19.15
+  - @powersync/lib-services-framework@0.10.10
+  - @powersync/service-rsocket-router@0.3.5
+
+## 1.32.0
+
+### Minor Changes
+
+- 314a4e4: MongoDB replication: Prefetch one raw MongoDB change stream batch while processing the current batch to overlap source reads with replication work.
+
+### Patch Changes
+
+- 4fe0c64: Bump Node.js to 24.24.0 and Alpine base image to 3.25.
+- 32e22cb: Check storage migrations before deploying a new sync config, reprocessing a sync config, or starting a replication job. Report pending, unreadable, and inconsistent migration history with distinct error codes. Existing replication jobs continue receiving heartbeats while new jobs wait.
+- 32e22cb: Skip checkpoint notifications when replication recovery finds no stream to replace. After a MongoDB storage reset, this prevents stale recovery requests from creating an uncapped `checkpoint_events` collection.
+- 5254ba1: Implement workaround for NODE-8026 MongoDB driver bug.
+- Updated dependencies [4d8334d]
+- Updated dependencies [e72e251]
+- Updated dependencies [4fe0c64]
+- Updated dependencies [adbe85a]
+- Updated dependencies [314a4e4]
+- Updated dependencies [32e22cb]
+- Updated dependencies [32e22cb]
+- Updated dependencies [2105d96]
+- Updated dependencies [e4f7204]
+- Updated dependencies [5254ba1]
+  - @powersync/service-core@1.32.0
+  - @powersync/service-module-mongodb@0.24.0
+  - @powersync/service-module-mongodb-storage@0.28.0
+  - @powersync/service-module-postgres-storage@0.19.14
+  - @powersync/lib-services-framework@0.10.9
+  - @powersync/service-rsocket-router@0.3.4
+  - @powersync/service-module-convex@0.4.14
+  - @powersync/service-module-core@0.3.9
+  - @powersync/service-module-mssql@0.10.15
+  - @powersync/service-module-mysql@0.16.15
+  - @powersync/service-module-postgres@0.23.14
+
 ## 1.31.1
 
 ### Patch Changes

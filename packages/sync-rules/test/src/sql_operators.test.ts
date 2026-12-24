@@ -164,4 +164,74 @@ describe('SQL operators', () => {
     expect(evaluateOperator('&&', '[1]', '[1]')).toStrictEqual(1n);
     expect(evaluateOperator('&&', '[1,2,3]', '[4,3]')).toStrictEqual(1n);
   });
+
+  test('logical operators', () => {
+    expect(evaluateOperator('OR', null, 1n)).toStrictEqual(1n);
+    expect(evaluateOperator('OR', 1n, null)).toStrictEqual(1n);
+    expect(evaluateOperator('OR', null, 0n)).toStrictEqual(0n);
+    expect(evaluateOperator('AND', null, 0n)).toStrictEqual(0n);
+    expect(evaluateOperator('AND', 0n, null)).toStrictEqual(0n);
+    expect(evaluateOperator('AND', null, 1n)).toStrictEqual(0n);
+    expect(evaluateOperator('AND', 1n, 2n)).toStrictEqual(1n);
+  });
+
+  test('%', () => {
+    expect(evaluateOperator('%', 7n, 3n)).toStrictEqual(1n);
+    expect(evaluateOperator('%', -7n, 3n)).toStrictEqual(-1n);
+    expect(evaluateOperator('%', 7n, 0n)).toStrictEqual(null);
+    expect(evaluateOperator('%', -9223372036854775808n, -1n)).toStrictEqual(0n);
+    expect(evaluateOperator('%', 7n, null)).toStrictEqual(null);
+  });
+
+  test('<<', () => {
+    expect(evaluateOperator('<<', 1n, 3n)).toStrictEqual(8n);
+    expect(evaluateOperator('<<', 1n, 63n)).toStrictEqual(-9223372036854775808n);
+    expect(evaluateOperator('<<', 9223372036854775807n, 1n)).toStrictEqual(-2n);
+
+    // Shifting by 64 or more bits
+    expect(evaluateOperator('<<', 1n, 64n)).toStrictEqual(0n);
+    expect(evaluateOperator('<<', -1n, 70n)).toStrictEqual(0n);
+
+    // Negative amounts shift the other way
+    expect(evaluateOperator('<<', 4n, -1n)).toStrictEqual(2n);
+    expect(evaluateOperator('<<', 1n, -9223372036854775808n)).toStrictEqual(0n);
+    expect(evaluateOperator('<<', -1n, -9223372036854775808n)).toStrictEqual(-1n);
+  });
+
+  test('>>', () => {
+    expect(evaluateOperator('>>', -8n, 1n)).toStrictEqual(-4n);
+
+    // Shifting by 64 or more bits
+    expect(evaluateOperator('>>', 5n, 70n)).toStrictEqual(0n);
+    expect(evaluateOperator('>>', -5n, 70n)).toStrictEqual(-1n);
+
+    // Negative amounts shift the other way
+    expect(evaluateOperator('>>', -8n, -1n)).toStrictEqual(-16n);
+    expect(evaluateOperator('>>', 1n, -9223372036854775808n)).toStrictEqual(0n);
+  });
+
+  test('&', () => {
+    expect(evaluateOperator('&', 12n, 10n)).toStrictEqual(8n);
+    expect(evaluateOperator('&', -1n, 5n)).toStrictEqual(5n);
+    expect(evaluateOperator('&', -9223372036854775808n, -1n)).toStrictEqual(-9223372036854775808n);
+
+    // Operands are cast to integers
+    expect(evaluateOperator('&', 7.9, '3')).toStrictEqual(3n);
+    expect(evaluateOperator('&', 'abc', 1n)).toStrictEqual(0n);
+
+    expect(evaluateOperator('&', null, 1n)).toStrictEqual(null);
+    expect(evaluateOperator('&', 1n, null)).toStrictEqual(null);
+  });
+
+  test('|', () => {
+    expect(evaluateOperator('|', 12n, 10n)).toStrictEqual(14n);
+    expect(evaluateOperator('|', -8n, 3n)).toStrictEqual(-5n);
+    expect(evaluateOperator('|', 9223372036854775807n, -9223372036854775808n)).toStrictEqual(-1n);
+
+    // Operands are cast to integers
+    expect(evaluateOperator('|', 1.5, '2')).toStrictEqual(3n);
+
+    expect(evaluateOperator('|', null, 1n)).toStrictEqual(null);
+    expect(evaluateOperator('|', 1n, null)).toStrictEqual(null);
+  });
 });

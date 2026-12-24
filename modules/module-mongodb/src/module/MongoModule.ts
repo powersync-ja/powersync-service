@@ -29,6 +29,7 @@ export class MongoModule extends replication.ReplicationModule<types.MongoConnec
       id: this.getDefaultId(normalisedConfig.database ?? ''),
       configuration: context.configuration,
       syncConfigEngine: context.syncConfigEngine,
+      migrations: context.migrations,
       storageEngine: context.storageEngine,
       metricsEngine: context.metricsEngine,
       connectionFactory: connectionFactory,

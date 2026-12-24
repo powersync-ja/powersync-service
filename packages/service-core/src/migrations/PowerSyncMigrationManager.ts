@@ -34,6 +34,7 @@ export abstract class AbstractPowerSyncMigrationAgent extends framework.Abstract
         const module = await import(pathToFileURL(path.resolve(migrationsDir, migration)).href);
         return {
           name: path.basename(migration).replace(path.extname(migration), ''),
+          allowMissing: module.allowMissing === true,
           up: module.up,
           down: module.down
         };
@@ -42,4 +43,47 @@ export abstract class AbstractPowerSyncMigrationAgent extends framework.Abstract
   }
 }
 
-export type PowerSyncMigrationManager = framework.MigrationManager<PowerSyncMigrationGenerics>;
+export interface MigrationGuard {
+  /**
+   * Verify that the required migrations have been applied.
+   */
+  ensureMigrations(): Promise<void>;
+}
+
+export class PowerSyncMigrationManager
+  extends framework.MigrationManager<PowerSyncMigrationGenerics>
+  implements MigrationGuard
+{
+  async ensureMigrations(): Promise<void> {
+    let pending: string[];
+    try {
+      pending = await this.getPendingMigrations();
+    } catch (cause) {
+      if (cause instanceof framework.MigrationHistoryError) {
+        throw new framework.ServiceError({
+          status: 503,
+          code: framework.ErrorCode.PSYNC_S1009,
+          description: 'Storage migration history is inconsistent',
+          details: `${cause.message} Verify that the storage and its migration history are from the same backup and match this PowerSync version. Contact PowerSync support if the history cannot be reconciled.`
+        });
+      }
+      const error = new framework.ServiceError({
+        status: 503,
+        code: framework.ErrorCode.PSYNC_S1008,
+        description: 'Could not verify storage migrations',
+        details: 'Check the service logs, storage connectivity, and read access to the migration history.'
+      });
+      error.cause = cause;
+      throw error;
+    }
+
+    if (pending.length > 0) {
+      throw new framework.ServiceError({
+        status: 503,
+        code: framework.ErrorCode.PSYNC_S1007,
+        description: 'Required storage migrations have not been applied',
+        details: `Run \`migrate up\` with this PowerSync version and the service configuration, then retry. Pending migrations: ${pending.join(', ')}.`
+      });
+    }
+  }
+}

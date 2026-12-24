@@ -1,5 +1,28 @@
 # @powersync/lib-service-postgres
 
+## 0.5.14
+
+### Patch Changes
+
+- Updated dependencies [2c5a8a3]
+  - @powersync/lib-services-framework@0.10.11
+
+## 0.5.13
+
+### Patch Changes
+
+- @powersync/lib-services-framework@0.10.10
+
+## 0.5.12
+
+### Patch Changes
+
+- Updated dependencies [4d8334d]
+- Updated dependencies [32e22cb]
+- Updated dependencies [e4f7204]
+  - @powersync/service-types@0.22.0
+  - @powersync/lib-services-framework@0.10.9
+
 ## 0.5.11
 
 ### Patch Changes

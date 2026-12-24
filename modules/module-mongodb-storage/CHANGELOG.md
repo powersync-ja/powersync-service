@@ -1,5 +1,53 @@
 # @powersync/service-module-mongodb-storage
 
+## 0.28.2
+
+### Patch Changes
+
+- f5ab397: Return the highest `client_id` when reading managed write checkpoints with duplicate `user_id` rows.
+- 2c5a8a3: Fix overly-strict migration check that rejected state for instances that previously upgraded from v1.15.8.
+- Updated dependencies [2c5a8a3]
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-core@1.32.2
+  - @powersync/lib-service-mongodb@0.7.2
+
+## 0.28.1
+
+### Patch Changes
+
+- Updated dependencies [9b9844f]
+- Updated dependencies [c0b7e6a]
+  - @powersync/service-core@1.32.1
+  - @powersync/service-sync-rules@0.45.5
+  - @powersync/lib-services-framework@0.10.10
+  - @powersync/lib-service-mongodb@0.7.1
+
+## 0.28.0
+
+### Minor Changes
+
+- e4f7204: Update mongodb driver to 7.10.0.
+
+### Patch Changes
+
+- e72e251: Restructure http response batching, which can reduce the number of individual HTTP 2 frames.
+- adbe85a: Coordinate MongoDB snapshot and change stream fetch sizes with the storage replication batch profile, requesting twice the storage input row-count target per source fetch.
+- 32e22cb: Check storage migrations before deploying a new sync config, reprocessing a sync config, or starting a replication job. Report pending, unreadable, and inconsistent migration history with distinct error codes. Existing replication jobs continue receiving heartbeats while new jobs wait.
+- 32e22cb: Skip checkpoint notifications when replication recovery finds no stream to replace. After a MongoDB storage reset, this prevents stale recovery requests from creating an uncapped `checkpoint_events` collection.
+- 2105d96: fix: running delayed migrations should not stop active sync configs.
+- 5254ba1: Implement workaround for NODE-8026 MongoDB driver bug.
+- Updated dependencies [4d8334d]
+- Updated dependencies [e72e251]
+- Updated dependencies [4fe0c64]
+- Updated dependencies [adbe85a]
+- Updated dependencies [32e22cb]
+- Updated dependencies [e4f7204]
+  - @powersync/service-core@1.32.0
+  - @powersync/service-types@0.22.0
+  - @powersync/lib-services-framework@0.10.9
+  - @powersync/lib-service-mongodb@0.7.0
+  - @powersync/service-sync-rules@0.45.4
+
 ## 0.27.1
 
 ### Patch Changes

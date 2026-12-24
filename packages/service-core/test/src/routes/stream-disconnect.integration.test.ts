@@ -5,6 +5,7 @@ import Fastify from 'fastify';
 import * as http from 'node:http';
 import * as sqlite from 'node:sqlite';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { configureFastifyServer } from '../../../src/routes/configure-fastify.js';
 import { syncStreamed } from '../../../src/routes/endpoints/sync-stream.js';
 import { registerFastifyErrorHandler, registerFastifyRoutes } from '../../../src/routes/route-register.js';
 import { recordingMetricsEngine } from '../recording-metrics.js';
@@ -55,6 +56,36 @@ streams:
     } as Partial<SyncRulesBucketStorage>;
   }
 
+  function openStreamAndHangUp(address: string, acceptEncoding: string): Promise<number> {
+    const url = new URL(syncStreamed.path, address);
+    return new Promise<number>((resolve, reject) => {
+      const clientRequest = http.request(
+        {
+          host: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'accept-encoding': acceptEncoding }
+        },
+        (clientResponse) => {
+          const status = clientResponse.statusCode!;
+          clientResponse.on('error', () => {});
+          if (status != 200) {
+            clientResponse.resume();
+            clientResponse.once('end', () => resolve(status));
+            return;
+          }
+          clientResponse.once('data', () => {
+            clientRequest.destroy();
+            resolve(status);
+          });
+        }
+      );
+      clientRequest.on('error', (error) => reject(error));
+      clientRequest.end(JSON.stringify({ raw_data: true }));
+    });
+  }
+
   async function abortClientMidStream(acceptEncoding: string) {
     const recorder = recordingMetricsEngine('stream-disconnect-test');
     onTestFinished(() => recorder.shutdown());
@@ -75,28 +106,7 @@ streams:
 
     try {
       const address = await app.listen({ port: 0, host: '127.0.0.1' });
-      const url = new URL(syncStreamed.path, address);
-
-      await new Promise<void>((resolve, reject) => {
-        const clientRequest = http.request(
-          {
-            host: url.hostname,
-            port: url.port,
-            path: url.pathname,
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'accept-encoding': acceptEncoding }
-          },
-          (clientResponse) => {
-            clientResponse.once('data', () => {
-              clientRequest.destroy();
-              resolve();
-            });
-            clientResponse.on('error', () => {});
-          }
-        );
-        clientRequest.on('error', (error) => reject(error));
-        clientRequest.end(JSON.stringify({ raw_data: true }));
-      });
+      await openStreamAndHangUp(address, acceptEncoding);
 
       // Wait for afterSend to record the close.
       await expect
@@ -124,5 +134,52 @@ streams:
   it('counts a real client hangup on a compressed response as an ok close', async () => {
     // Gzip adds a separate teardown path.
     await abortClientMidStream('gzip');
+  });
+
+  it('releases the concurrency slot when the client hangs up', async () => {
+    const recorder = recordingMetricsEngine('stream-disconnect-queue-test');
+    onTestFinished(() => recorder.shutdown());
+    const app = Fastify();
+    configureFastifyServer(app, {
+      service_context: mockServiceContext(busyStorage(), recorder.engine),
+      routes: {
+        api: { routes: [] },
+        checkpointing: { routes: [] },
+        sync_stream: {
+          // Only allow a single concurrent request to provoke 429 errors when a close is not detected.
+          queue_options: { concurrency: 1, max_queue_depth: 0 },
+          routes: [
+            {
+              ...syncStreamed,
+              authorize: async ({ context }) => {
+                context.token_payload = new JwtPayload({
+                  exp: Date.now() / 1000 + 10_000,
+                  iat: Date.now() / 1000 - 10_000,
+                  sub: 'test-user'
+                });
+                return { authorized: true };
+              }
+            }
+          ]
+        }
+      }
+    });
+
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+
+      for (let i = 1; i <= 3; i++) {
+        expect(await openStreamAndHangUp(address, 'identity')).toBe(200);
+        await expect.poll(() => recorder.seriesValue(APIMetric.CONCURRENT_CONNECTIONS, {})).toBe(0);
+        await expect
+          .poll(() => recorder.seriesValue(APIMetric.SYNC_CONNECTIONS, { close_reason: 'client_closed' }))
+          .toBe(i);
+      }
+      expect((await recorder.seriesValue(APIMetric.SYNC_CONNECTIONS, { close_reason: 'concurrency_limit' })) ?? 0).toBe(
+        0
+      );
+    } finally {
+      await app.close();
+    }
   });
 });

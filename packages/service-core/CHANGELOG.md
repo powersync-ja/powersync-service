@@ -1,5 +1,45 @@
 # @powersync/service-core
 
+## 1.32.2
+
+### Patch Changes
+
+- 2c5a8a3: Fix overly-strict migration check that rejected state for instances that previously upgraded from v1.15.8.
+- Updated dependencies [2c5a8a3]
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-rsocket-router@0.3.6
+
+## 1.32.1
+
+### Patch Changes
+
+- 9b9844f: Upgrade `fastify`
+- Updated dependencies [c0b7e6a]
+  - @powersync/service-sync-rules@0.45.5
+  - @powersync/lib-services-framework@0.10.10
+  - @powersync/service-rsocket-router@0.3.5
+
+## 1.32.0
+
+### Minor Changes
+
+- 4d8334d: Add `/api/admin/v1/validate-token` endpoint, which checks a client token and returns why it's rejected.
+- e4f7204: Update mongodb driver to 7.10.0.
+
+### Patch Changes
+
+- e72e251: Restructure http response batching, which can reduce the number of individual HTTP 2 frames.
+- 4fe0c64: Bump Node.js to 24.24.0 and Alpine base image to 3.25.
+- adbe85a: Coordinate MongoDB snapshot and change stream fetch sizes with the storage replication batch profile, requesting twice the storage input row-count target per source fetch.
+- 32e22cb: Check storage migrations before deploying a new sync config, reprocessing a sync config, or starting a replication job. Report pending, unreadable, and inconsistent migration history with distinct error codes. Existing replication jobs continue receiving heartbeats while new jobs wait.
+- Updated dependencies [4d8334d]
+- Updated dependencies [32e22cb]
+- Updated dependencies [e4f7204]
+  - @powersync/service-types@0.22.0
+  - @powersync/lib-services-framework@0.10.9
+  - @powersync/service-rsocket-router@0.3.4
+  - @powersync/service-sync-rules@0.45.4
+
 ## 1.31.1
 
 ## 1.31.0

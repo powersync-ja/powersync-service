@@ -1,5 +1,43 @@
 # @powersync/service-module-postgres-storage
 
+## 0.19.16
+
+### Patch Changes
+
+- Updated dependencies [2c5a8a3]
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-core@1.32.2
+  - @powersync/lib-service-postgres@0.5.14
+
+## 0.19.15
+
+### Patch Changes
+
+- Updated dependencies [9b9844f]
+- Updated dependencies [c0b7e6a]
+  - @powersync/service-core@1.32.1
+  - @powersync/service-sync-rules@0.45.5
+  - @powersync/lib-services-framework@0.10.10
+  - @powersync/lib-service-postgres@0.5.13
+
+## 0.19.14
+
+### Patch Changes
+
+- e72e251: Restructure http response batching, which can reduce the number of individual HTTP 2 frames.
+- 32e22cb: Check storage migrations before deploying a new sync config, reprocessing a sync config, or starting a replication job. Report pending, unreadable, and inconsistent migration history with distinct error codes. Existing replication jobs continue receiving heartbeats while new jobs wait.
+- Updated dependencies [4d8334d]
+- Updated dependencies [e72e251]
+- Updated dependencies [4fe0c64]
+- Updated dependencies [adbe85a]
+- Updated dependencies [32e22cb]
+- Updated dependencies [e4f7204]
+  - @powersync/service-core@1.32.0
+  - @powersync/service-types@0.22.0
+  - @powersync/lib-services-framework@0.10.9
+  - @powersync/service-sync-rules@0.45.4
+  - @powersync/lib-service-postgres@0.5.12
+
 ## 0.19.13
 
 ### Patch Changes

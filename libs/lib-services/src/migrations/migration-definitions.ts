@@ -2,6 +2,8 @@ export type MigrationFunction<Context extends {} | undefined = undefined> = (con
 
 export type Migration<Context extends {} | undefined = undefined> = {
   name: string;
+  /** Allow an absent log entry before the migration cursor. Explicit rollbacks still count. */
+  allowMissing?: boolean;
   up: MigrationFunction<Context>;
   down: MigrationFunction<Context>;
 };
