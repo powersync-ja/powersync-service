@@ -1,5 +1,13 @@
 # @powersync/service-jpgwire
 
+## 0.21.29
+
+### Patch Changes
+
+- 063c528: Omit TLS SNI for PostgreSQL IP literals in `verify-ca` mode while preserving CA verification and DNS server names.
+- Updated dependencies [3348425]
+  - @powersync/service-sync-rules@0.45.6
+
 ## 0.21.28
 
 ### Patch Changes

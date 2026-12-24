@@ -1,5 +1,16 @@
 # @powersync/service-core
 
+## 1.32.3
+
+### Patch Changes
+
+- b639ca8: Warn on failure to load the optional Rust addon and continue service initialization without it. Features that explicitly require Rust evaluation still fail if the addon is unavailable.
+- Updated dependencies [c7915d8]
+- Updated dependencies [3348425]
+  - @powersync/service-rsocket-router@0.3.7
+  - @powersync/service-sync-rules@0.45.6
+  - @powersync/lib-services-framework@0.10.12
+
 ## 1.32.2
 
 ### Patch Changes

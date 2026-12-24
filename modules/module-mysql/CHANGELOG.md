@@ -1,5 +1,16 @@
 # @powersync/service-module-mysql
 
+## 0.16.18
+
+### Patch Changes
+
+- c7915d8: Update dependencies to avoid audit warnings
+- Updated dependencies [3348425]
+- Updated dependencies [b639ca8]
+  - @powersync/service-sync-rules@0.45.6
+  - @powersync/service-core@1.32.3
+  - @powersync/lib-services-framework@0.10.12
+
 ## 0.16.17
 
 ### Patch Changes

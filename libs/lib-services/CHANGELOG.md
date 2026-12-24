@@ -1,5 +1,12 @@
 # @powersync/lib-services-framework
 
+## 0.10.12
+
+### Patch Changes
+
+- Updated dependencies [3348425]
+  - @powersync/service-sync-rules@0.45.6
+
 ## 0.10.11
 
 ### Patch Changes

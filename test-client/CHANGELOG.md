@@ -1,5 +1,12 @@
 # test-client
 
+## 0.1.98
+
+### Patch Changes
+
+- Updated dependencies [b639ca8]
+  - @powersync/service-core@1.32.3
+
 ## 0.1.97
 
 ### Patch Changes
