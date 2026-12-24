@@ -412,13 +412,16 @@ export function sourceTableFromDocument(
   table.syncData = table.bucketDataSources.length > 0;
   table.syncParameters = table.parameterLookupSources.length > 0;
   table.syncEvent = table.eventDefinitionIds!.size > 0;
+  // The in memory snapshot status is not needed for completed tables
   table.snapshotStatus =
-    doc.snapshot_status == null
+    doc.snapshot_status == null || table.snapshotComplete
       ? undefined
       : {
           lastKey: doc.snapshot_status.last_key?.buffer ?? null,
-          totalEstimatedCount: doc.snapshot_status.total_estimated_count,
-          replicatedCount: doc.snapshot_status.replicated_count
+          totalEstimatedCount: doc.snapshot_status.total_estimated_count ?? null,
+          replicatedCount: doc.snapshot_status.replicated_count,
+          updatedAt: doc.snapshot_status.updated_at ?? null,
+          replicationRate: doc.snapshot_status.replication_rate ?? null
         };
   return table;
 }

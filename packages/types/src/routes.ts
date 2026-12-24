@@ -1,6 +1,7 @@
 import * as t from 'ts-codec';
 import { anyPrimitive, enumLiteral } from './codecs.js';
 import { ConnectionStatus, InstanceSchema, ServiceInfo, SyncRulesStatus } from './definitions.js';
+import { SyncConfigReplicationProgress } from './progress.js';
 
 export const GetSchemaRequest = t.object({});
 export type GetSchemaRequest = t.Encoded<typeof GetSchemaRequest>;
@@ -106,3 +107,11 @@ export const ValidateTokenResponse = t.object({
     .optional()
 });
 export type ValidateTokenResponse = t.Encoded<typeof ValidateTokenResponse>;
+
+export const ReplicationProgressRequest = t.object({});
+export type ReplicationProgressRequest = t.Encoded<typeof ReplicationProgressRequest>;
+
+export const ReplicationProgressResponse = t.object({
+  sync_configs: t.array(SyncConfigReplicationProgress)
+});
+export type ReplicationProgressResponse = t.Encoded<typeof ReplicationProgressResponse>;
