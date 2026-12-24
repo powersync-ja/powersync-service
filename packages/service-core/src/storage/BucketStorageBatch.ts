@@ -120,6 +120,8 @@ export interface BucketStorageBatch extends ObserverClient<BucketBatchStorageLis
    */
   setResumeLsn(lsn: string): Promise<void>;
 
+  setNoCheckpointBefore(lsn: string): void;
+
   /**
    * LSN to resume from.
    *

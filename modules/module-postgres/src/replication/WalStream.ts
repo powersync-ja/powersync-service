@@ -105,6 +105,20 @@ interface InitResult {
 }
 
 export const ZERO_LSN = '00000000/00000000';
+
+function nextLsn(lsn: string): string {
+  const next =
+    BigInt(
+      '0x' +
+        lsn
+          .split('/')
+          .map((part) => part.padStart(8, '0'))
+          .join('')
+    ) + 1n;
+  const hex = next.toString(16).toUpperCase().padStart(16, '0');
+  return `${hex.slice(0, 8)}/${hex.slice(8)}`;
+}
+
 export const PUBLICATION_NAME = 'powersync';
 export const POSTGRES_DEFAULT_SCHEMA = 'public';
 
@@ -1215,6 +1229,7 @@ WHERE  oid = $1::regclass`,
             } else if (msg.tag == 'begin') {
               // This may span multiple transactions in the same chunk, or even across chunks.
               skipKeepalive = true;
+              batch.setNoCheckpointBefore(nextLsn(msg.commitLsn!));
               this.replicationLag.trackUncommittedChange(new Date(Number(msg.commitTime / 1000n)));
             } else if (msg.tag == 'commit') {
               this.metrics.getCounter(ReplicationMetric.TRANSACTIONS_REPLICATED).add(1);

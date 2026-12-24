@@ -470,7 +470,10 @@ export class MongoBucketBatchV1 extends MongoBucketBatch {
         $set: {
           keepalive_op: {
             $toString: { $max: [{ $toLong: '$keepalive_op' }, '$last_checkpoint', lastOp] }
-          }
+          },
+          ...(this.noCheckpointBefore == null
+            ? {}
+            : { no_checkpoint_before: { $max: ['$no_checkpoint_before', { $literal: this.noCheckpointBefore }] } })
         }
       }
     ]);
