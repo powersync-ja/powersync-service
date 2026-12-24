@@ -49,11 +49,11 @@
     "prettier-plugin-sql": "^0.18.1",
     "rsocket-core": "1.0.0-alpha.3",
     "rsocket-websocket-client": "1.0.0-alpha.3",
-    "semver": "^7.5.4",
+    "semver": "catalog:",
     "typescript": "catalog:",
     "vite": "^8.0.16",
     "vitest": "catalog:",
     "ws": "^8.22.0"
   },
-  "packageManager": "pnpm@11.0.9"
+  "packageManager": "pnpm@12.30.1"
 }

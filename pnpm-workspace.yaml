@@ -18,6 +18,7 @@ catalog:
   typescript: ~6.0.3
   uuid: ^14.0.0
   '@types/uuid': ^11.0.0
+  semver: ^7.8.6
 
   fastify: ^5.12.9
   fastify-plugin: ^6.0.1
@@ -25,6 +26,9 @@ catalog:
 allowBuilds:
   # These need install scripts to download/build native modules
   esbuild: false
+
+# There's a cycle between service-core and service-core-tests
+ignoreWorkspaceCycles: true
 
 overrides:
   # Convex pins ws; keep its CLI on the patched version used by this workspace.
