@@ -61,6 +61,26 @@ describe.each(TEST_STORAGE_VERSIONS)('sync config polling - storage v%i', (stora
     expect(downloads).toEqual([first.config.yaml, second.config.yaml]);
   });
 
+  test('lists replicating and stopped streams before the version label migration', async () => {
+    await using factory = await POSTGRES_STORAGE_FACTORY.factory();
+    const first = updateSyncRulesFromYaml(syncConfig('first'), { storageVersion });
+    const second = updateSyncRulesFromYaml(syncConfig('second'), { storageVersion });
+    await factory.updateSyncRules(first);
+    await factory.updateSyncRules(second);
+
+    // Teardown may run before migrations have been applied.
+    await factory.db.sql`ALTER TABLE sync_rules DROP COLUMN version_label`.execute();
+    try {
+      const [replicating] = await factory.getReplicatingReplicationStreams();
+      const [stopped] = await factory.getStoppedReplicationStreams();
+      expect(replicating.syncConfigContent[0].sync_rules_content).toBe(second.config.yaml);
+      expect(stopped.syncConfigContent[0].sync_rules_content).toBe(first.config.yaml);
+      expect(replicating.syncConfigContent[0].version_label).toBeUndefined();
+    } finally {
+      await factory.db.sql`ALTER TABLE sync_rules ADD COLUMN version_label TEXT`.execute();
+    }
+  });
+
   test('polling returns every column of the row', async () => {
     await using factory = await POSTGRES_STORAGE_FACTORY.factory();
     await factory.updateSyncRules(updateSyncRulesFromYaml(syncConfig('todos'), { storageVersion }));

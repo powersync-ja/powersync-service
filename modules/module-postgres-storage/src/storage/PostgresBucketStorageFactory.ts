@@ -415,7 +415,30 @@ export class PostgresBucketStorageFactory extends storage.BucketStorageFactory<P
         ${{ value: limit, type: 'int4' }}
     `
       .decoded(models.SyncRules)
-      .rows();
+      .rows()
+      .catch((error: unknown) => {
+        // Teardown also reads storage before migrations. Older rows may lack optional columns.
+        if (error instanceof Error && error.name === 'PgError.42703') {
+          return this.db.sql`
+            SELECT
+              *
+            FROM
+              sync_rules
+            WHERE
+              state IN (
+                SELECT
+                  json_array_elements_text(${{ value: JSON.stringify(states), type: 'varchar' }}::json)
+              )
+            ORDER BY
+              id DESC
+            LIMIT
+              ${{ value: limit, type: 'int4' }}
+          `
+            .decoded(models.SyncRules)
+            .rows();
+        }
+        throw error;
+      });
 
     for (const row of rows) {
       const cached = cachedConfigs.get(row.slot_name);
