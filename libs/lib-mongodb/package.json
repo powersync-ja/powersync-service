@@ -7,6 +7,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "files": [
+    "dist/**/*"
+  ],
   "scripts": {
     "build": "tsc -b",
     "clean": "rm -rf ./dist && tsc -b --clean",

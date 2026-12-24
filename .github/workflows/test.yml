@@ -34,7 +34,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      - name: Validate tsconfig references
+      - name: Validate workspace packages and tsconfig references
         run: pnpm validate:tsconfig-references
 
       - name: Check formatting
