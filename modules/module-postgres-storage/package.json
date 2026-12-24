@@ -8,7 +8,8 @@
     "access": "public"
   },
   "files": [
-    "dist/**/*"
+    "dist/**/*",
+    "maintenance/*.sql"
   ],
   "scripts": {
     "build": "tsc -b",
