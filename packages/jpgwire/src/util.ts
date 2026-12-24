@@ -86,7 +86,8 @@ export function makeTlsOptions(options: PgWireConnectionOptions): false | tls.Co
     return {
       ca: options.cacert!,
       host: options.hostname,
-      servername: options.hostname,
+      // TLS SNI only permits DNS hostnames, not IP literals (RFC 6066).
+      servername: net.isIP(options.hostname) ? undefined : options.hostname,
       // Disable hostname check
       checkServerIdentity: () => undefined,
       ...clientTlsOptions(options)
