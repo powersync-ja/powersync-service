@@ -307,127 +307,75 @@ class PartialInstantiator<I extends PartialInstantiationInput = PartialInstantia
         columns.push(evaluated);
       }
 
-      // For the most part, this just needs to find an intersection of values present in all columns. It gets more
-      // complicated for rows with provenance, however. For those. we need to ensure we find an intersection of values
-      // with compatible source rows. For example, consider an intersection of the same parameter lookup with columns
-      // `c1` and `c2`, and assume that we had the following rows:
+      // A value is part of the intersection if every column contains it. With provenance, that's not sufficient
+      // though: The instances of the value we pick from each column must also be derived from compatible source rows.
+      // For example, consider an intersection of the same parameter lookup with columns `c1` and `c2`, and assume
+      // that we had the following rows:
       //
-      //   1. Row {c1: 'a', c2: 'a'}
-      //   2. Row {c1: 'a', c2: 'b'}
+      //   1. Row {c1: 'a', c2: 'b'}
+      //   2. Row {c1: 'b', c2: 'a'}
       //
-      // The intersection of this has one value: `a`, with a provenance of Row 1.  To achieve this, we re-create rows
-      // by tracking a canonical value per row. If we see another value in the same row, we know that row can't
-      // contribute to the intersection because it has different values for `c1` and `c2`.
-      const poison = Symbol('poison');
-      const valuesByResultSet = new Map<symbol, Map<number, SqliteParameterValue | typeof poison>>();
-      const completedRows = new Map<symbol, Set<number>>();
-      function markRowAsCompleted(resultSet: symbol, rowid: number) {
-        let rowids = completedRows.get(resultSet);
-        if (rowids == null) {
-          rowids = new Set();
-          completedRows.set(resultSet, rowids);
-        }
-
-        rowids.add(rowid);
-      }
-
-      // Eliminate rows with conflicting values.
+      // Both columns contain `a`, but from different rows of the same result set. So the intersection is empty.
+      // This is exactly the constraint enforced by mergeValueCombinations, so we group each column by value and then
+      // find compatible combinations among the instances of each shared value. The provenance of an intersection value
+      // is the union of the provenances of all instances it was derived from.
+      let byValue: Map<SqliteParameterValue, ParameterValueWithRow[][]> | null = null;
       for (const column of columns) {
-        nextValue: for (const value of column) {
-          const row = value.directOrigin;
-          if (row) {
-            let forResultSet = valuesByResultSet.get(row.resultSet);
-            if (forResultSet == null) {
-              forResultSet = new Map();
-              valuesByResultSet.set(row.resultSet, forResultSet);
-            }
+        const columnByValue = new Map<SqliteParameterValue, Map<string, ParameterValueWithRow>>();
+        for (const value of column) {
+          if (byValue != null && !byValue.has(value.value)) {
+            // Not present in an earlier column, so it can't be part of the intersection.
+            continue;
+          }
 
-            const existingValue = forResultSet.get(row.row);
-            if (existingValue != null && existingValue != value.value) {
-              forResultSet.set(row.row, poison);
-              markRowAsCompleted(row.resultSet, row.row);
-              continue nextValue;
-            } else {
-              forResultSet.set(row.row, value.value);
-            }
+          let instances = columnByValue.get(value.value);
+          if (instances == null) {
+            instances = new Map();
+            columnByValue.set(value.value, instances);
+          }
+
+          const key = provenanceKey(value.provenance);
+          if (!instances.has(key)) {
+            instances.set(key, value);
           }
         }
-      }
 
-      function shouldSkipValue(value: ParameterValueWithRow): boolean {
-        if (value.directOrigin) {
-          const { resultSet, row } = value.directOrigin;
-
-          const ignoredRowIds = completedRows.get(resultSet);
-          if (ignoredRowIds?.has(row)) return true;
-
-          const valuesForResultSet = valuesByResultSet.get(resultSet);
-          if (valuesForResultSet == null) return false;
-
-          if (valuesForResultSet.get(row) != value.value) return true;
-        }
-
-        return false;
-      }
-
-      let intersection: Map<SqliteParameterValue, VirtualSourceRow[][]> | null = null;
-      for (const column of columns) {
-        if (intersection == null) {
-          intersection = new Map();
-
-          for (const value of column) {
-            if (shouldSkipValue(value)) continue;
-
-            const existing = intersection.get(value.value);
-            if (existing != null) {
-              existing.push(value.provenance);
-            } else {
-              intersection.set(value.value, [value.provenance]);
-            }
-
-            for (const { resultSet, row } of value.provenance) {
-              // Any other value derived from this row must have the same value (otherwise we would have eliminated it).
-              // So we don't have to consider this row again.
-              markRowAsCompleted(resultSet, row);
-            }
+        if (byValue == null) {
+          byValue = new Map();
+          for (const [value, instances] of columnByValue) {
+            byValue.set(value, [[...instances.values()]]);
           }
         } else {
-          const unmatchedValues = new Set(intersection.keys());
-
-          for (const value of column) {
-            const existing = intersection.get(value.value);
-            if (existing == null) {
-              // Value not in intersection, ignore.
+          for (const [value, instancesPerColumn] of byValue) {
+            const instances = columnByValue.get(value);
+            if (instances == null) {
+              byValue.delete(value);
             } else {
-              unmatchedValues.delete(value.value);
-
-              if (!shouldSkipValue(value)) {
-                // An intersection value is derived from all inputs, so we track them all as provenance.
-                existing.push(value.provenance);
-              }
+              instancesPerColumn.push([...instances.values()]);
             }
-          }
-
-          for (const unmatched of unmatchedValues) {
-            // Values in intersection before, but not in evaluated
-            intersection.delete(unmatched);
           }
         }
 
-        if (intersection!.size == 0) {
+        if (byValue.size == 0) {
           // Empty intersection, we don't even need to evaluate the rest.
           break;
         }
       }
 
-      let values: ParameterValueWithRow[] = [];
-      if (intersection) {
-        intersection.forEach((provenances, value) => {
-          for (const provenance of provenances) {
+      const values: ParameterValueWithRow[] = [];
+      byValue?.forEach((instancesPerColumn, value) => {
+        // Different combinations can still end up with the same merged provenance (e.g. when instances from multiple
+        // columns are derived from the same rows), so de-duplicate results as well.
+        const seenProvenance = new Set<string>();
+        for (const combination of mergeValueCombinations(instancesPerColumn)) {
+          const provenance = normalizeProvenance(combination.flatMap((v) => v.provenance));
+          const key = provenanceKey(provenance);
+          if (!seenProvenance.has(key)) {
+            seenProvenance.add(key);
             values.push({ value, provenance });
           }
-        });
-      }
+        }
+      });
 
       parent[index] = { type: 'cached', values };
       return values;
@@ -460,11 +408,11 @@ class PartialInstantiator<I extends PartialInstantiationInput = PartialInstantia
     const lookup = this.evaluators.lookupStages[stage][index];
     if (lookup.type == 'table_valued') {
       // We can evaluate this table-valued function already.
-      const resultSetMarker = Symbol();
+      const resultSetMarker = `table ${stage}.${index}`;
       const values = lookup.read(this.input.request).map((values, rowid) => {
         const directOrigin: VirtualSourceRow = { resultSet: resultSetMarker, row: rowid };
         const provenance: [VirtualSourceRow] = [directOrigin];
-        return values.map((value) => ({ value, provenance, directOrigin }) satisfies ParameterValueWithRow);
+        return values.map((value) => ({ value, provenance }) satisfies ParameterValueWithRow);
       });
 
       this.evaluators.lookupStages[stage][index] = { type: 'cached', values };
@@ -496,7 +444,7 @@ class FullInstantiator extends PartialInstantiator<InstantiationInput> {
       interface PendingLookup {
         lookup: ScopedParameterLookup;
         provenancePaths: VirtualSourceRow[][];
-        resultSet: symbol;
+        resultSet: string;
       }
 
       // It's possible that we'll have the same logical lookup with multiple provenance values. For instance, if the
@@ -506,6 +454,7 @@ class FullInstantiator extends PartialInstantiator<InstantiationInput> {
         FullInstantiator.parameterArrayEquality
       );
 
+      let resultSetCount = 0;
       for (const values of this.resolveInputs(lookup.instantiation)) {
         const provenance: VirtualSourceRow[] = [];
         for (const value of values) {
@@ -518,7 +467,7 @@ class FullInstantiator extends PartialInstantiator<InstantiationInput> {
             return {
               lookup: ScopedParameterLookup.normalized(scope, UnscopedParameterLookup.normalized(directValues)),
               provenancePaths: [provenance],
-              resultSet: Symbol(`lookup ${stage}.${index}`)
+              resultSet: `lookup ${stage}.${index}.${resultSetCount++}`
             };
           } else {
             old.provenancePaths.push(provenance);
@@ -557,8 +506,7 @@ class FullInstantiator extends PartialInstantiator<InstantiationInput> {
                 // Note: Not tracking provenance for parameters with just a single output is purely a performance
                 // optimization. If there's just a single value, we don't need to correlate it with other columns in the
                 // row. Not adding provenance saves some work in mergeValueCombinations.
-                provenance: directOrigin != null ? [...origin, directOrigin] : origin,
-                directOrigin
+                provenance: directOrigin != null ? [...origin, directOrigin] : origin
               });
             }
             return asArray;
@@ -629,19 +577,51 @@ interface ParameterValueWithRow {
    *     provenance elements of row `a` here.
    */
   provenance: VirtualSourceRow[];
-  // If set, must be contained in provenance
-  directOrigin?: VirtualSourceRow;
 }
 
 interface VirtualSourceRow {
   /**
    * An opaque identifier for the result set this row was derived from.
+   *
+   * This only needs to be unique within a single {@link RequestParameterEvaluators} instance, since provenance values
+   * are never compared across instantiations. It must not contain `:` or `,` (used in {@link provenanceKey}).
    */
-  resultSet: symbol;
+  resultSet: string;
   /**
    * A number uniquely identifying this row in its result set.
    */
   row: number;
+}
+
+function rowKey(row: VirtualSourceRow): string {
+  return `${row.resultSet}:${row.row}`;
+}
+
+/**
+ * Removes duplicate rows from a provenance array.
+ */
+function normalizeProvenance(provenance: VirtualSourceRow[]): VirtualSourceRow[] {
+  if (provenance.length <= 1) {
+    return provenance;
+  }
+
+  const seen = new Set<string>();
+  return provenance.filter((row) => {
+    const key = rowKey(row);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Returns a string key for a provenance array, treating it as a set of {@link VirtualSourceRow}s (which is how
+ * {@link mergeValueCombinations} interprets it).
+ */
+function provenanceKey(provenance: VirtualSourceRow[]): string {
+  return [...new Set(provenance.map(rowKey))].sort().join(',');
 }
 
 function withoutProvenance(source: ParameterValueWithRow[]): SqliteParameterValue[] {
@@ -703,10 +683,10 @@ function* mergeValueCombinations(valuesByParameter: ParameterValueWithRow[][]): 
   // Partial backtracking results, the current instantiation is fixed for 0..nextParameter in generateCombinations.
   const partialResults = new Array(valuesByParameter.length);
   // A map from result sets to rows used in the partial instantiation.
-  const usedRows = new Map<symbol, number>();
+  const usedRows = new Map<string, number>();
 
-  function installRowIfNoConflict(value: ParameterValueWithRow): [boolean, symbol[]] {
-    const addedResultSets: symbol[] = [];
+  function installRowIfNoConflict(value: ParameterValueWithRow): [boolean, string[]] {
+    const addedResultSets: string[] = [];
 
     for (const origin of value.provenance) {
       const { resultSet, row } = origin;
@@ -726,7 +706,7 @@ function* mergeValueCombinations(valuesByParameter: ParameterValueWithRow[][]): 
     return [true, addedResultSets];
   }
 
-  function uninstallResultSets(resultSets: symbol[]) {
+  function uninstallResultSets(resultSets: string[]) {
     for (const rs of resultSets) {
       usedRows.delete(rs);
     }
