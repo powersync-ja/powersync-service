@@ -8,6 +8,9 @@
   "exports": "./dist/index.js",
   "license": "Apache-2.0",
   "type": "module",
+  "files": [
+    "dist/**/*"
+  ],
   "scripts": {
     "build": "tsc -b",
     "clean": "rm -rf ./dist && tsc -b --clean"

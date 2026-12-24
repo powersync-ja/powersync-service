@@ -8,6 +8,9 @@
     "access": "public"
   },
   "repository": "https://github.com/powersync-ja/powersync-service",
+  "files": [
+    "dist/**/*"
+  ],
   "scripts": {
     "clean": "rm -r ./dist && tsc -b --clean",
     "build": "tsc -b",
