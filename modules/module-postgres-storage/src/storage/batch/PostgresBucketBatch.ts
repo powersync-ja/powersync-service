@@ -105,6 +105,7 @@ export class PostgresBucketBatch
   private hooks: storage.StorageHooks | undefined;
   private needsActivation = true;
   private clearedError = false;
+  private noCheckpointBefore: string | null = null;
   private readonly storageConfig: storage.StorageVersionConfig;
   private readonly currentDataStore: PostgresCurrentDataStore;
 
@@ -398,6 +399,7 @@ export class PostgresBucketBatch
     const BATCH_LIMIT = 2000;
     let lastBatchCount = BATCH_LIMIT;
     let processedCount = 0;
+    await this.persistNoCheckpointBefore();
     while (lastBatchCount == BATCH_LIMIT) {
       lastBatchCount = 0;
       let clearedError = false;
@@ -502,6 +504,7 @@ export class PostgresBucketBatch
     }
 
     await this.hooks?.beforeBatchFlush?.(this);
+    await this.persistNoCheckpointBefore();
 
     let resumeBatch: OperationBatch | null = null;
     let clearedError = false;
@@ -729,6 +732,27 @@ export class PostgresBucketBatch
 
   async keepalive(lsn: string): Promise<CheckpointResult> {
     return await this.commit(lsn, { createEmptyCheckpoints: true });
+  }
+
+  setNoCheckpointBefore(lsn: string): void {
+    this.noCheckpointBefore = lsn;
+  }
+
+  private async persistNoCheckpointBefore() {
+    if (this.noCheckpointBefore == null) {
+      return;
+    }
+    await this.db.sql`
+      UPDATE sync_rules
+      SET
+        no_checkpoint_before = ${{ type: 'varchar', value: this.noCheckpointBefore }}
+      WHERE
+        id = ${{ type: 'int4', value: this.group_id }}
+        AND (
+          no_checkpoint_before IS NULL
+          OR no_checkpoint_before < ${{ type: 'varchar', value: this.noCheckpointBefore }}
+        )
+    `.execute();
   }
 
   async setResumeLsn(lsn: string): Promise<void> {

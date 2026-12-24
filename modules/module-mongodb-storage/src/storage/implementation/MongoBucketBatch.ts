@@ -158,6 +158,8 @@ export abstract class MongoBucketBatch
    */
   public resumeFromLsn: string | null = null;
 
+  protected noCheckpointBefore: string | null = null;
+
   constructor(options: MongoBucketBatchOptions) {
     super();
     this.logger = options.logger;
@@ -215,6 +217,10 @@ export abstract class MongoBucketBatch
 
   async keepalive(lsn: string): Promise<storage.CheckpointResult> {
     return this.commit(lsn, { createEmptyCheckpoints: true });
+  }
+
+  setNoCheckpointBefore(lsn: string): void {
+    this.noCheckpointBefore = lsn;
   }
 
   async setResumeLsn(lsn: string): Promise<void> {

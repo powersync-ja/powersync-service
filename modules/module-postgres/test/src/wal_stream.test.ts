@@ -1,10 +1,11 @@
 import { MissingReplicationSlotError } from '@module/replication/MissingReplicationSlotError.js';
-import { METRICS_HELPER, putOp, removeOp } from '@powersync/service-core-tests';
+import { WalStream } from '@module/replication/WalStream.js';
+import { METRICS_HELPER, putOp, reduceBucket, removeOp, StorageDataHelpers } from '@powersync/service-core-tests';
 import { pgwireRows } from '@powersync/service-jpgwire';
 import { JSONBig } from '@powersync/service-jsonbig';
 import { ReplicationMetric } from '@powersync/service-types';
 import * as crypto from 'crypto';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { describeWithStorage, StorageVersionTestContext } from './util.js';
 import { WalStreamTestContext, withMaxWalSize } from './wal_stream_utils.js';
 
@@ -787,5 +788,106 @@ config:
     expect(data[0].subkey).toContain('/c7b3f1a3-ec4d-5d44-b295-c7f2a32bb056');
     expect(data[1].subkey).toContain('/c7b3f1a3-ec4d-5d44-b295-c7f2a32bb056');
     expect(data[2].subkey).toContain('/984d457a-69f0-559a-a2f9-a511c28b968d');
+  });
+
+  const deliverTransactionsSeparately = (context: WalStreamTestContext, onDeliver: (tags: string[]) => void) => {
+    const connect = context.connectionManager.replicationConnection.bind(context.connectionManager);
+    vi.spyOn(context.connectionManager, 'replicationConnection').mockImplementation(async () => {
+      const connection = await connect();
+      const replicate = connection.logicalReplication.bind(connection);
+      vi.spyOn(connection, 'logicalReplication').mockImplementation((options) => {
+        const stream = replicate(options);
+        const decode = stream.pgoutputDecode.bind(stream);
+        vi.spyOn(stream, 'pgoutputDecode').mockImplementation(async function* () {
+          for await (const chunk of decode()) {
+            let start = 0;
+            for (const [index, message] of chunk.messages.entries()) {
+              if (message.tag == 'commit' && index < chunk.messages.length - 1) {
+                const messages = chunk.messages.slice(start, index + 1);
+                onDeliver(messages.map((m) => m.tag));
+                yield { ...chunk, lastLsn: message.lsn!, messages };
+                start = index + 1;
+              }
+            }
+            const messages = chunk.messages.slice(start);
+            onDeliver(messages.map((m) => m.tag));
+            yield { ...chunk, messages };
+          }
+        });
+        return stream;
+      });
+      return connection;
+    });
+  };
+
+  test('keeps a large transaction invisible when replaying after a crash', async () => {
+    using _ack = vi.spyOn(WalStream.prototype, 'ack').mockResolvedValue(undefined);
+    let onFlush = async () => {};
+    let onFlushed = async () => {};
+    let insertsDelivered = false;
+    const openObserved = async (options?: { doNotClear: boolean }) => {
+      const context = await openContext(options);
+      deliverTransactionsSeparately(context, (tags) => (insertsDelivered ||= tags.includes('insert')));
+      const createStorage = context.factory.getInstance.bind(context.factory);
+      vi.spyOn(context.factory, 'getInstance').mockImplementation((...args) => {
+        const bucketStorage = createStorage(...args);
+        const startBatch = bucketStorage.startBatch.bind(bucketStorage);
+        vi.spyOn(bucketStorage, 'startBatch').mockImplementation((batchOptions, callback) =>
+          startBatch(
+            { ...batchOptions, hooks: { beforeBatchFlush: () => onFlush(), afterBatchFlush: () => onFlushed() } },
+            callback
+          )
+        );
+        return bucketStorage;
+      });
+      return context;
+    };
+    const visibleRows = async (context: WalStreamTestContext) => {
+      const { content } = (await context.factory.getActiveSyncConfig())!;
+      const checkpoint = await context.storage!.getCheckpoint();
+      const data = await new StorageDataHelpers(context.storage!, content).getBucketData('stream|0[]', checkpoint);
+      const rows = reduceBucket(data).filter((op) => op.op == 'PUT');
+      const { value } = JSON.parse(rows.find((op) => op.object_id == 'a')!.data as string);
+      return { value, count: rows.length };
+    };
+
+    {
+      await using context = await openObserved();
+      const { pool } = context;
+      await context.updateSyncRules(`
+        config:
+          edition: 3
+        streams:
+          stream:
+            auto_subscribe: true
+            query: SELECT id, value FROM test_items`);
+      await pool.query(`CREATE TABLE test_items(id text PRIMARY KEY, value text)`);
+      await pool.query(`INSERT INTO test_items VALUES ('a', 'first')`);
+      await context.initializeReplication();
+
+      await pool.query(`UPDATE test_items SET value = 'second'`);
+      onFlushed = async () => {
+        if (insertsDelivered) {
+          throw new Error('simulated crash');
+        }
+      };
+      await pool.query(`
+        WITH changed AS (UPDATE test_items SET value = 'third')
+        INSERT INTO test_items SELECT 'row-' || i, repeat('x', 200) FROM generate_series(1, 5000) AS i`);
+      await expect(context.getCheckpoint()).rejects.toThrow('simulated crash');
+    }
+
+    onFlushed = async () => {};
+    await using context = await openObserved({ doNotClear: true });
+    await context.loadActiveSyncRules();
+    const seen: Awaited<ReturnType<typeof visibleRows>>[] = [];
+    onFlush = async () => {
+      seen.push(await visibleRows(context));
+    };
+    await context.initializeReplication();
+
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen).toEqual(seen.map(() => ({ value: 'second', count: 1 })));
+    expect(await visibleRows(context)).toEqual({ value: 'third', count: 5001 });
   });
 }

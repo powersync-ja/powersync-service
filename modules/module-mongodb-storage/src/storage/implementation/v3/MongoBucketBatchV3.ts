@@ -853,9 +853,13 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
       },
       {
         $max: {
-          last_persisted_op: lastOp
+          last_persisted_op: lastOp,
+          ...(this.noCheckpointBefore == null
+            ? {}
+            : { 'sync_configs.$[config].no_checkpoint_before': this.noCheckpointBefore })
         }
-      }
+      },
+      this.noCheckpointBefore == null ? undefined : { arrayFilters: [{ 'config._id': { $in: this.syncConfigIds } }] }
     );
   }
 
