@@ -1,5 +1,14 @@
 # @powersync/service-module-postgres
 
+## 0.23.18
+
+### Patch Changes
+
+- Updated dependencies [c0dfa65]
+  - @powersync/lib-service-postgres@0.5.16
+  - @powersync/service-core@1.32.4
+  - @powersync/service-types@0.22.1
+
 ## 0.23.17
 
 ### Patch Changes

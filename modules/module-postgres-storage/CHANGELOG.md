@@ -1,5 +1,15 @@
 # @powersync/service-module-postgres-storage
 
+## 0.19.18
+
+### Patch Changes
+
+- c0dfa65: Include compiled JavaScript and TypeScript declarations in published packages when packing with pnpm 12.
+- Updated dependencies [c0dfa65]
+  - @powersync/lib-service-postgres@0.5.16
+  - @powersync/service-core@1.32.4
+  - @powersync/service-types@0.22.1
+
 ## 0.19.17
 
 ### Patch Changes
