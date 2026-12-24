@@ -1,5 +1,13 @@
 # @powersync/lib-service-postgres
 
+## 0.5.15
+
+### Patch Changes
+
+- Updated dependencies [063c528]
+  - @powersync/service-jpgwire@0.21.29
+  - @powersync/lib-services-framework@0.10.12
+
 ## 0.5.14
 
 ### Patch Changes

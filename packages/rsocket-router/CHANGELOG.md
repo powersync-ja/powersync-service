@@ -1,5 +1,12 @@
 # @powersync/service-rsocket-router
 
+## 0.3.7
+
+### Patch Changes
+
+- c7915d8: Update dependencies to avoid audit warnings
+- @powersync/lib-services-framework@0.10.12
+
 ## 0.3.6
 
 ### Patch Changes

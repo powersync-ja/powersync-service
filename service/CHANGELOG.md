@@ -1,5 +1,25 @@
 # @powersync/service-image
 
+## 1.32.3
+
+### Patch Changes
+
+- 3348425: Fix a bug where Sync Streams filtering a source table column with two columns from a join and a value extracted from request data can sync buckets a user should not have access to ([GHSA-p587-8wpc-h8pp](https://github.com/powersync-ja/powersync-service/security/advisories/GHSA-p587-8wpc-h8pp)).
+- 0d3e876: Separate service CLI initialization from the default database-module registry, allowing custom builds to reuse the same startup code.
+- Updated dependencies [c7915d8]
+- Updated dependencies [b639ca8]
+  - @powersync/service-module-mssql@0.10.18
+  - @powersync/service-module-mysql@0.16.18
+  - @powersync/service-module-postgres@0.23.17
+  - @powersync/service-rsocket-router@0.3.7
+  - @powersync/service-core@1.32.3
+  - @powersync/service-module-core@0.3.12
+  - @powersync/lib-services-framework@0.10.12
+  - @powersync/service-module-convex@0.4.17
+  - @powersync/service-module-mongodb@0.24.3
+  - @powersync/service-module-mongodb-storage@0.28.3
+  - @powersync/service-module-postgres-storage@0.19.17
+
 ## 1.32.2
 
 ### Patch Changes
