@@ -1,5 +1,14 @@
 # @powersync/service-module-mysql
 
+## 0.16.19
+
+### Patch Changes
+
+- c0dfa65: Include compiled JavaScript and TypeScript declarations in published packages when packing with pnpm 12.
+- Updated dependencies [c0dfa65]
+  - @powersync/service-core@1.32.4
+  - @powersync/service-types@0.22.1
+
 ## 0.16.18
 
 ### Patch Changes

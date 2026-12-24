@@ -1,5 +1,11 @@
 # @powersync/lib-service-mongodb
 
+## 0.7.4
+
+### Patch Changes
+
+- c0dfa65: Include compiled JavaScript and TypeScript declarations in published packages when packing with pnpm 12.
+
 ## 0.7.3
 
 ### Patch Changes

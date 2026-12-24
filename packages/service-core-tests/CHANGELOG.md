@@ -1,5 +1,13 @@
 # @powersync/service-core-tests
 
+## 0.18.8
+
+### Patch Changes
+
+- c0dfa65: Include compiled JavaScript and TypeScript declarations in published packages when packing with pnpm 12.
+- Updated dependencies [c0dfa65]
+  - @powersync/service-core@1.32.4
+
 ## 0.18.7
 
 ### Patch Changes
