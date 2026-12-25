@@ -463,13 +463,16 @@ function checkpointCompletion(request: BucketDataRequest): {
 async function* bucketDataInBatches(
   request: BucketDataRequest
 ): AsyncGenerator<util.StreamingSyncBatch, CheckpointResult | null> {
+  // Shared by all batches: once data read for this checkpoint refers to a later operation, the checkpoint cannot
+  // complete anymore, even if the bucket is not read again in the following batches.
+  const progress: BucketDataProgress = { checkpointInvalidated: false };
   while (!request.abort_batch.aborted) {
     // The code below is functionally the same as this for-await loop below.
     // However, the for-await loop appears to have a memory leak, so we avoid it.
     // for await (const batch of bucketDataBatch(request)) {
     //   yield batch;
     // }
-    const iter = bucketDataBatch(request);
+    const iter = bucketDataBatch(request, progress);
     try {
       while (true) {
         const { value, done: iterDone } = await iter.next();
@@ -490,11 +493,17 @@ async function* bucketDataInBatches(
   return null;
 }
 
+interface BucketDataProgress {
+  /** Set when a CLEAR or MOVE op refers to an operation after the checkpoint. */
+  checkpointInvalidated: boolean;
+}
+
 /**
  * Extracted as a separate internal function just to avoid memory leaks.
  */
 async function* bucketDataBatch(
-  request: BucketDataRequest
+  request: BucketDataRequest,
+  progress: BucketDataProgress
 ): AsyncGenerator<util.StreamingSyncBatch, CheckpointResult | null> {
   const {
     syncContext,
@@ -511,7 +520,6 @@ async function* bucketDataBatch(
   } = request;
 
   const tracer = request.tracer;
-  let checkpointInvalidated = false;
 
   const acquired = await tracer.span('acquiring_lock').with(async () => {
     return acquireSemaphoreAbortable(syncContext.syncSemaphore, AbortSignal.any([abort_batch]));
@@ -544,7 +552,7 @@ async function* bucketDataBatch(
         has_more = true;
       }
       if (targetOp != null && targetOp > checkpoint.checkpoint) {
-        checkpointInvalidated = true;
+        progress.checkpointInvalidated = true;
       }
       if (r.data.length == 0) {
         // An empty chunk is not sent to the client, but may still report progress:
@@ -573,7 +581,7 @@ async function* bucketDataBatch(
         : // We can send the object as-is, which will be converted to JSON or BSON by a downstream transformer.
           ({ data: r } satisfies util.StreamingSyncData);
 
-      if (chunk.requestHasMore === false && !checkpointInvalidated) {
+      if (chunk.requestHasMore === false && !progress.checkpointInvalidated) {
         // Storage already knows this is the final chunk. Do not read again or hold data over DB work.
         // This also helps to combine the final data chunk with the checkpoint_complete line in one batch,
         // instead of sending the checkpoint_complete in the next data frame.
@@ -609,7 +617,7 @@ async function* bucketDataBatch(
     }
 
     if (!has_more) {
-      if (checkpointInvalidated) {
+      if (progress.checkpointInvalidated) {
         // Checkpoint invalidated by a CLEAR or MOVE op.
         // Don't send the checkpoint_complete line in this case.
         // More data should be available immediately for a new checkpoint.
