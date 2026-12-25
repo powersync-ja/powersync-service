@@ -386,6 +386,10 @@ export class BucketChecksumState {
     }
 
     const pendingBucketDownloads = new Set(bucketsToFetch.map((b) => b.bucket));
+    // Buckets for which everything up to this checkpoint has been read. These must not be requested again for this
+    // checkpoint: storage can return the same empty chunk for them in every batch, for example when a compacted
+    // document extends past the checkpoint.
+    const completedBuckets = new Set<string>();
 
     let hasAdvanced = false;
 
@@ -440,7 +444,7 @@ export class BucketChecksumState {
 
         for (let bucket of buckets) {
           const state = this.bucketDataPositions.get(bucket.bucket);
-          if (state) {
+          if (state && !completedBuckets.has(bucket.bucket)) {
             filtered.push({ bucket: bucket.bucket, start: state.start_op_id, source: bucket.source });
           }
         }
@@ -458,6 +462,9 @@ export class BucketChecksumState {
           // If we hit this, another checkpoint has removed the bucket in the meantime, meaning
           // line.advance() has been called on it. In that case we don't need the bucket state anymore.
           // It is generally not expected to happen, but we still cover the case.
+        }
+        if (options.nextAfter >= base.checkpoint) {
+          completedBuckets.add(options.bucket);
         }
         if (!options.hasMore) {
           // This specifically updates the per-checkpoint line. Completing a download for one line,
