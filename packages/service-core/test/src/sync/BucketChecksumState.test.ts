@@ -174,6 +174,42 @@ bucket_definitions:
     expect(line2.bucketDataRequestHint).toEqual('incremental');
   });
 
+  test('buckets downloaded up to the checkpoint are not fetched again', async () => {
+    const storage = new MockBucketChecksumStateStorage();
+    storage.updateTestChecksum({ bucket: '1#global[]', checksum: 1, count: 1 });
+
+    const state = new BucketChecksumState({
+      syncContext,
+      syncRequest,
+      tokenPayload,
+      syncRules: SYNC_RULES_GLOBAL,
+      bucketStorage: storage
+    });
+
+    const line = (await state.buildNextCheckpointLine({
+      base: storage.makeCheckpoint(2n),
+      writeCheckpoint: null,
+      update: CHECKPOINT_INVALIDATE_ALL
+    }))!;
+    line.advance();
+
+    line.updateBucketPosition({ bucket: '1#global[]', nextAfter: 1n, hasMore: true });
+    expect(bucketStarts(line.getFilteredBucketPositions())).toEqual(new Map([['1#global[]', 1n]]));
+
+    line.updateBucketPosition({ bucket: '1#global[]', nextAfter: 2n, hasMore: true });
+    expect(bucketStarts(line.getFilteredBucketPositions())).toEqual(new Map());
+
+    // The next checkpoint has new data for the bucket.
+    storage.updateTestChecksum({ bucket: '1#global[]', checksum: 2, count: 2 });
+    const line2 = (await state.buildNextCheckpointLine({
+      base: storage.makeCheckpoint(3n),
+      writeCheckpoint: null,
+      update: CHECKPOINT_INVALIDATE_ALL
+    }))!;
+    line2.advance();
+    expect(bucketStarts(line2.getFilteredBucketPositions())).toEqual(new Map([['1#global[]', 2n]]));
+  });
+
   test('unfinished bulk bucket does not make checkpoint diff bulk', async () => {
     const storage = new MockBucketChecksumStateStorage();
     storage.updateTestChecksum({ bucket: '1#global[]', checksum: 1, count: 1 });
