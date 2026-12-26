@@ -109,7 +109,10 @@ export class MongoWriteCheckpointAPI implements storage.WriteCheckpointAPI {
             projection: {
               user_id: 1,
               client_id: 1
-            }
+            },
+            // Read back from primary so a URI readPreference allowing secondaries
+            // cannot return stale checkpoint numbers after bulkWrite.
+            readPreference: 'primary'
           }
         )
         .toArray();
@@ -200,7 +203,10 @@ export class MongoWriteCheckpointAPI implements storage.WriteCheckpointAPI {
             user_id: 1,
             client_id: 1,
             processed_at_lsn: 1
-          }
+          },
+          // Read back from primary so a URI readPreference allowing secondaries
+          // cannot return stale checkpoint numbers after bulkWrite.
+          readPreference: 'primary'
         }
       )
       .toArray();
