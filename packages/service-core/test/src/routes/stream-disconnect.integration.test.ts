@@ -47,7 +47,8 @@ streams:
       },
       watchCheckpointChanges: async function* ({ signal }) {
         yield {
-          base: { checkpoint: 1n, lsn: '1', getParameterSets: async () => [] },
+          // Past the last operation above, so that the bucket always has more data to download.
+          base: { checkpoint: 100_001n, lsn: '1', getParameterSets: async () => [] },
           writeCheckpoint: null,
           update: CHECKPOINT_INVALIDATE_ALL
         };

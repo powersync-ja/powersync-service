@@ -1587,6 +1587,156 @@ bucket_definitions:
     });
   });
 
+  test('completes a checkpoint when compaction merges newer operations into a bucket', async (context) => {
+    // Compaction can merge operations from before and after the client's checkpoint into one document.
+    // That document must not keep the client from getting the data of the other stream.
+
+    await using f = await factory();
+
+    const syncRules = await updateSyncRules(f, {
+      content: /* yaml */ `
+        # sync config fixture.
+        config:
+          edition: 3
+
+        streams:
+          a:
+            auto_subscribe: true
+            query: SELECT * FROM test_a
+          b:
+            auto_subscribe: true
+            query: SELECT * FROM test_b
+      `
+    });
+
+    const bucketStorage = await getTestStorage(f, syncRules);
+    await using writer = await bucketStorage.createWriter(test_utils.BATCH_OPTIONS);
+    const tableA = await test_utils.resolveTestTable(writer, 'test_a', ['id'], config, 1);
+    const tableB = await test_utils.resolveTestTable(writer, 'test_b', ['id'], config, 2);
+    const insert = (sourceTable: storage.SourceTable, id: string) =>
+      writer.save({
+        sourceTable,
+        tag: storage.SaveOperationTag.INSERT,
+        after: { id },
+        afterReplicaId: test_utils.rid(id)
+      });
+
+    await writer.markAllSnapshotDone('0/1');
+    await insert(tableA, 'a1');
+    await insert(tableB, 'b1');
+    await writer.commit('0/1');
+
+    const controller = new AbortController();
+    context.onTestFinished(() => controller.abort());
+    const stream = streamResponseLines({
+      syncContext,
+      bucketStorage,
+      syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
+      params: {
+        buckets: [],
+        include_checksum: true,
+        raw_data: true
+      },
+      tracker,
+      token: new JwtPayload({ sub: '', exp: Date.now() / 1000 + 100000 }),
+      isEncodingAsBson: false,
+      signal: controller.signal
+    });
+    const iter = stream[Symbol.asyncIterator]();
+
+    // Only consume the "checkpoint" message, and pause before receiving data.
+    const lines = await consumeIterator(iter, { isDone: (line) => (line as any)?.checkpoint != null });
+    expect(lines).toMatchObject([{ checkpoint: { last_op_id: '2' } }]);
+
+    await insert(tableA, 'a2');
+    await writer.commit('0/2');
+    const { bucket } = bucketRequest(syncRules.syncConfigContent[0], 'a|0[]');
+    await compactActive(f, { compactBuckets: [bucket] });
+
+    const lines2 = await getCheckpointLines(iter);
+    const opIds = lines2.flatMap((line: any) => line.data?.data.map((entry: any) => entry.op_id) ?? []);
+    expect(opIds.sort()).toEqual(['1', '2']);
+    expect(lines2.at(-1)).toMatchObject({ checkpoint_complete: { last_op_id: '2' } });
+  });
+
+  test('does not complete a checkpoint when compaction moves a row past it', async (context) => {
+    // Same as above, but the newer operation replaces a row that is part of the client's checkpoint.
+    // The client only gets a MOVE for that row, so it must continue with the next checkpoint.
+
+    await using f = await factory();
+
+    const syncRules = await updateSyncRules(f, {
+      content: /* yaml */ `
+        # sync config fixture.
+        config:
+          edition: 3
+
+        streams:
+          a:
+            auto_subscribe: true
+            query: SELECT * FROM test_a
+          b:
+            auto_subscribe: true
+            query: SELECT * FROM test_b
+      `
+    });
+
+    const bucketStorage = await getTestStorage(f, syncRules);
+    await using writer = await bucketStorage.createWriter(test_utils.BATCH_OPTIONS);
+    const tableA = await test_utils.resolveTestTable(writer, 'test_a', ['id'], config, 1);
+    const tableB = await test_utils.resolveTestTable(writer, 'test_b', ['id'], config, 2);
+    const insert = (sourceTable: storage.SourceTable, id: string) =>
+      writer.save({
+        sourceTable,
+        tag: storage.SaveOperationTag.INSERT,
+        after: { id },
+        afterReplicaId: test_utils.rid(id)
+      });
+
+    await writer.markAllSnapshotDone('0/1');
+    await insert(tableA, 'a1');
+    await insert(tableB, 'b1');
+    await writer.commit('0/1');
+
+    const controller = new AbortController();
+    context.onTestFinished(() => controller.abort());
+    const stream = streamResponseLines({
+      syncContext,
+      bucketStorage,
+      syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
+      params: {
+        buckets: [],
+        include_checksum: true,
+        raw_data: true
+      },
+      tracker,
+      token: new JwtPayload({ sub: '', exp: Date.now() / 1000 + 100000 }),
+      isEncodingAsBson: false,
+      signal: controller.signal
+    });
+    const iter = stream[Symbol.asyncIterator]();
+
+    // Only consume the "checkpoint" message, and pause before receiving data.
+    const lines = await consumeIterator(iter, { isDone: (line) => (line as any)?.checkpoint != null });
+    expect(lines).toMatchObject([{ checkpoint: { last_op_id: '2' } }]);
+
+    await writer.save({
+      sourceTable: tableA,
+      tag: storage.SaveOperationTag.UPDATE,
+      after: { id: 'a1', description: 'updated' },
+      afterReplicaId: test_utils.rid('a1')
+    });
+    await writer.commit('0/2');
+    const { bucket } = bucketRequest(syncRules.syncConfigContent[0], 'a|0[]');
+    await compactActive(f, { compactBuckets: [bucket] });
+
+    const lines2 = await getCheckpointLines(iter);
+    const completed = lines2.filter((line: any) => line.checkpoint_complete != null);
+    expect(completed).toMatchObject([{ checkpoint_complete: { last_op_id: '3' } }]);
+    const rows = lines2.flatMap((line: any) => line.data?.data ?? []).filter((entry: any) => entry.op == 'PUT');
+    expect(rows.map((entry: any) => entry.op_id).sort()).toEqual(['2', '3']);
+  });
+
   test('write checkpoint', async () => {
     await using f = await factory();
 
