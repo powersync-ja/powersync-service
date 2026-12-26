@@ -752,12 +752,17 @@ export async function* getBucketDataBatchV3(
         throw new ServiceAssertionError(`data for unexpected bucket: ${bucket}`);
       }
 
+      // Compaction can merge previously scanned documents into a later document mid-read;
+      // advance the per-bucket lower bound as rows are emitted so overlapping ops are skipped.
+      const rows = extractRowsFromDocument(doc, context, bucketStart, end);
+
       // Reached a new bucket or size limit: yield the current chunk and start a new one.
       if (
         currentChunk == null ||
         currentChunk.bucket != bucket ||
-        currentChunkSizeBytes >= chunkSizeLimitBytes ||
-        currentChunk.data.length >= batchLimit
+        (rows.length > 0 &&
+          currentChunk.data.length > 0 &&
+          (currentChunkSizeBytes >= chunkSizeLimitBytes || currentChunk.data.length >= batchLimit))
       ) {
         let start: ProtocolOpId | undefined = undefined;
         if (currentChunk != null) {
@@ -786,11 +791,15 @@ export async function* getBucketDataBatchV3(
         };
       }
 
-      const rows = extractRowsFromDocument(doc, context, bucketStart, end);
-      currentChunk.data.push(...rows.map(mapOpEntry));
-      currentChunk.next_after = currentChunk.data.at(-1)?.op_id ?? internalToExternalOpId(end);
+      if (rows.length > 0) {
+        bucketMap.set(bucket, rows[rows.length - 1].o);
+        currentChunk.data.push(...rows.map(mapOpEntry));
+        currentChunk.next_after = currentChunk.data.at(-1)!.op_id;
+        currentChunkSizeBytes += doc.size;
+      } else if (currentChunk.data.length == 0) {
+        currentChunk.next_after = internalToExternalOpId(end);
+      }
       targetOp = maxOpId(targetOp, doc.target_op);
-      currentChunkSizeBytes += doc.size;
     }
 
     if (!requestHasMore) {

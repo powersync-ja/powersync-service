@@ -6,6 +6,7 @@ import { FULL_COMPACT_RESCHEDULE_MARGIN_MS } from '@module/storage/implementatio
 import { DEFAULT_MIN_COMPACT_CHUNK_INTERVAL_MS } from '@module/storage/implementation/v3/compaction-constants.js';
 import { CompactionLease } from '@module/storage/implementation/v3/CompactionLease.js';
 import { BucketDataDocumentV3 } from '@module/storage/implementation/v3/models.js';
+import { getBucketDataBatchV3 } from '@module/storage/implementation/v3/MongoSyncBucketStorageV3.js';
 import { ObjectStorageError } from '@module/storage/implementation/v3/object-storage/ObjectStorage.js';
 import { VersionedPowerSyncMongoV3 } from '@module/storage/implementation/v3/VersionedPowerSyncMongoV3.js';
 import { mongoTestStorageFactoryGenerator } from '@module/utils/test-utils.js';
@@ -1021,6 +1022,43 @@ bucket_definitions:
     }
 
     expect(storedChecksum).toBe(jsChecksum);
+  });
+
+  test('getBucketDataBatchV3 skips already-emitted ops when compaction merges documents mid-read', async () => {
+    const doc = (b: string, ids: bigint[], targetOp?: bigint) => {
+      const ops = ids.map((o) => makeBucketDataDoc({ o }));
+      return Buffer.from(bson.serialize(serializeBucketData(b, ops, { targetOp })));
+    };
+    const raw = [
+      doc('a[]', [1n, 2n]),
+      doc('a[]', [3n, 4n]),
+      doc('a[]', [1n, 2n, 3n, 4n, 5n, 6n]),
+      doc('a[]', [1n, 2n, 3n, 4n, 5n, 6n, 8n], 9n),
+      doc('b[]', [2n, 3n])
+    ];
+    const cursor = { id: bson.Long.ZERO, hasNext: async () => true, readBufferedDocuments: () => raw, close() {} };
+    const db = { bucketData: () => ({ find: () => cursor }) };
+    const ctx = { db, replicationStreamId: 1, mapping: { bucketSourceId: () => '1' } } as any;
+    const reqs = ['a[]', 'b[]'].map((bucket) => ({ bucket, start: 0n, source: {} as any }));
+    const cp = test_utils.testCheckpoint(7n) as any;
+    const read = async (opts?: storage.BucketDataBatchOptions) =>
+      (await test_utils.getBatchArray(getBucketDataBatchV3(ctx, cp, reqs, opts))).map(({ chunkData: c, targetOp }) => {
+        const ops = c.data.map((e) => e.op_id);
+        return [c.bucket, c.after, c.next_after, c.has_more, ops, targetOp];
+      });
+
+    expect(await read()).toEqual([
+      ['a[]', '0', '6', false, ['1', '2', '3', '4', '5', '6'], 9n],
+      ['b[]', '0', '3', false, ['2', '3'], null]
+    ]);
+    const split = [
+      ['a[]', '0', '2', true, ['1', '2'], null],
+      ['a[]', '2', '4', true, ['3', '4'], null],
+      ['a[]', '4', '6', false, ['5', '6'], 9n],
+      ['b[]', '0', '3', false, ['2', '3'], null]
+    ];
+    expect(await read({ chunkLimitBytes: 1 })).toEqual(split);
+    expect(await read({ limit: 2 })).toEqual([...split.slice(0, 3), ['b[]', '0', '3', true, ['2', '3'], null]]);
   });
 });
 
