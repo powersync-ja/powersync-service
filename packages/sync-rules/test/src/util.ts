@@ -1,12 +1,15 @@
 import * as sqlite from 'node:sqlite';
 
-import { expect } from 'vitest';
+import { loadRustAddon } from '@powersync/service-rust-types';
+import { resolveRustAddonPath } from '@powersync/service-rust-types/testing';
+import { expect, test } from 'vitest';
 import {
   BucketDataScope,
   BucketDataSource,
   BucketParameterQuerier,
   BucketSource,
   ColumnDefinition,
+  ColumnSqlParameterValue,
   CompatibilityContext,
   CompatibilityEdition,
   CreateSourceParams,
@@ -30,10 +33,13 @@ import {
   ScopedParameterLookup,
   SourceSchema,
   SourceTableRef,
+  SqliteRow,
+  SqliteValue,
   StaticSchema,
   TablePattern
 } from '../../src/index.js';
 import { createScalarExpressionEngine } from '../../src/sync_plan/engine/factory.js';
+import { SqlExpression } from '../../src/sync_plan/expression.js';
 
 export class TestSourceTable implements SourceTableRef {
   readonly connectionTag = DEFAULT_TAG;
@@ -222,3 +228,23 @@ export function testHydrationInput(
     hydrationState
   };
 }
+
+export const rustTest = test.extend('rust', { scope: 'worker' }, async ({}, { onCleanup }) => {
+  const [rust, cleanup] = await resolveRustAddonPath();
+  onCleanup(cleanup);
+
+  return loadRustAddon(rust);
+});
+
+export const evaluateWithRustTest = rustTest.extend('rustEvaluator', async ({ rust }) => {
+  return {
+    evaluate(
+      expr: SqlExpression<ColumnSqlParameterValue>,
+      row: SqliteRow,
+      compatibility = CompatibilityContext.FULL_BACKWARDS_COMPATIBILITY
+    ): SqliteValue {
+      const rustCompat = compatibility.toRust(rust);
+      return rust.testEvaluateScalar(rustCompat, JSON.stringify(expr), row) as SqliteValue;
+    }
+  };
+});

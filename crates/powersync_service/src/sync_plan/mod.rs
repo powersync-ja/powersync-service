@@ -50,6 +50,7 @@
 //!  2. For parameters, the parameter's tag as well as input and output parameters.
 
 mod compatibility;
+mod date_time;
 mod deserialize;
 mod error;
 mod evaluation;
@@ -58,7 +59,7 @@ mod operators;
 pub mod plan;
 mod processor_group;
 pub mod sources;
-mod table_pattern;
+pub mod table_pattern;
 mod value;
 
 use std::fmt::Debug;
@@ -67,8 +68,8 @@ pub use compatibility::*;
 pub use deserialize::DeserializeSyncPlan;
 pub use error::EvaluationError;
 pub use evaluation::{
-    BucketData, BucketDataIterator, EvaluatedParameter, Evaluator, InputRow,
-    ParameterLookupIterator, PreparedField, ProjectedRow, RowEvaluation,
+    BucketData, BucketDataIterator, EvaluatedParameter, Evaluator, Frame, InputRow,
+    ParameterLookupIterator, PreparedField, Program, ProjectedRow, RowEvaluation,
 };
 pub use operators::cast;
 pub use processor_group::ProcessorGroup;

@@ -85,6 +85,8 @@ struct JsonEachState<'a> {
 }
 
 impl<'a> JsonEachState<'a> {
+    /// Parses an input value. This deliberately doesn't use the JSON cache on frames, it's rare
+    /// that a value is used for both `json_each` and a scalar extract operator.
     fn parse_json(json: &'a str, frame: &Frame<'a>) -> Result<Self, EvaluationError<'a>> {
         // First, is this a scalar value?
         let mut deserializer = JsonDeserializer::from_str(json);
