@@ -1274,6 +1274,29 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
         processingStates.length == states.length &&
         states.every((state) => state.snapshot_done && state.last_checkpoint != null)
       ) {
+        const activeStreams = await this.db.sync_rules
+          .find(
+            { _id: { $ne: this.replicationStreamId }, state: storage.SyncRuleState.ACTIVE },
+            { session, projection: { sync_configs: 1 } }
+          )
+          .toArray();
+        const activeCheckpointLsn = activeStreams.reduce<string | null>((max, active) => {
+          for (const config of (active as ReplicationStreamDocumentV3).sync_configs ?? []) {
+            if (config.last_checkpoint_lsn != null && (max == null || config.last_checkpoint_lsn > max)) {
+              max = config.last_checkpoint_lsn;
+            }
+          }
+          return max;
+        }, null);
+        if (activeCheckpointLsn != null && activeCheckpointLsn > lsn) {
+          if (Date.now() - this.lastWaitingLogThrottledV3 > 5_000) {
+            this.logger.info(
+              `Waiting for the active replication stream checkpoint at ${activeCheckpointLsn} before activating at ${lsn}`
+            );
+            this.lastWaitingLogThrottledV3 = Date.now();
+          }
+          return;
+        }
         await this.db.sync_rules.updateOne(
           {
             _id: this.replicationStreamId,
