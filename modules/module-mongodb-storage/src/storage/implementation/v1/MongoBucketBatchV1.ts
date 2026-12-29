@@ -955,6 +955,22 @@ export class MongoBucketBatchV1 extends MongoBucketBatch {
         { session }
       )) as SyncRuleDocumentV1;
       if (doc && doc.state == storage.SyncRuleState.PROCESSING && doc.snapshot_done && doc.last_checkpoint != null) {
+        const activeStream = (await this.db.sync_rules.findOne(
+          {
+            _id: { $ne: this.replicationStreamId },
+            state: storage.SyncRuleState.ACTIVE
+          },
+          { session }
+        )) as SyncRuleDocumentV1 | null;
+        if (activeStream?.last_checkpoint_lsn != null && activeStream.last_checkpoint_lsn > lsn) {
+          if (Date.now() - this.lastWaitingLogThrottled > 5_000) {
+            this.logger.info(
+              `Waiting for the active replication stream checkpoint at ${activeStream.last_checkpoint_lsn} before activating at ${lsn}`
+            );
+            this.lastWaitingLogThrottled = Date.now();
+          }
+          return;
+        }
         await this.db.sync_rules.updateOne(
           {
             _id: this.replicationStreamId
