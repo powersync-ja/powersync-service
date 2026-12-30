@@ -1,6 +1,7 @@
 import { LockManager } from '../locks/LockManager.js';
 import { logger as defaultLogger, Logger } from '../logger/logger-index.js';
 import * as defs from './migration-definitions.js';
+import { planMigrations } from './migration-history.js';
 
 export type MigrationParams<Generics extends MigrationAgentGenerics = MigrationAgentGenerics> = {
   count?: number;
@@ -99,62 +100,7 @@ export abstract class AbstractMigrationAgent<Generics extends MigrationAgentGene
   protected async *execute(params: ExecuteParams): AsyncGenerator<defs.ExecutedMigration> {
     const logger = params.logger;
     const internalMigrations = await this.loadInternalMigrations();
-    let migrations = [...internalMigrations, ...params.migrations];
-
-    if (params.direction === defs.Direction.Down) {
-      migrations.reverse();
-    }
-
-    let index = 0;
-
-    if (params.state) {
-      // Find the index of the last run
-      const { last_run, log } = params.state;
-      index = migrations.findIndex((migration) => {
-        return migration.name === params.state!.last_run;
-      });
-
-      if (index === -1) {
-        throw new Error(
-          `The last run migration ${params.state?.last_run} was not found in the given set of migrations`
-        );
-      }
-
-      // Get the last log entry for the last run migration
-      // This should technically be the last (sorted ascending) log entry.
-      // Sorting in descending order
-      const lastLogEntry = log
-        .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
-        .find((log) => log.name == last_run);
-
-      // There should be a log entry for this
-      if (!lastLogEntry) {
-        throw new Error(`Could not find last migration log entry for ${last_run}`);
-      }
-
-      // If we are migrating up:
-      //  If the last run was an up migration:
-      //    Then we want to start at the next migration index
-      //  If after a previous Down migration
-      //    Then we need to start at the current migration index
-
-      // If we are migrating down:
-      //   If the previous migration was a down migration
-      //     Then we need to start at the next index
-      //   If the previous migration was an up migration
-      //      Then we want to include the last run (up) migration
-      if (
-        (params.direction === defs.Direction.Up && lastLogEntry.direction == defs.Direction.Up) ||
-        (params.direction == defs.Direction.Down && lastLogEntry.direction == defs.Direction.Down)
-      ) {
-        index += 1;
-      }
-    } else if (params.direction == defs.Direction.Down) {
-      // Down migration with no state - exclude all migrations
-      index = migrations.length;
-    }
-
-    migrations = migrations.slice(index);
+    const migrations = planMigrations([...internalMigrations, ...params.migrations], params.direction, params.state);
 
     let i = 0;
     const { migrationContext } = params;

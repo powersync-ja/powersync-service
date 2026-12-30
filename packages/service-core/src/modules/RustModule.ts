@@ -24,7 +24,13 @@ export class RustModule extends AbstractModule {
   }
 
   public override async initialize(context: ServiceContextContainer): Promise<void> {
-    const [addon, _] = await this.loadRust();
+    let addon: typeof RustAddon;
+    try {
+      [addon] = await this.loadRust();
+    } catch (error) {
+      this.logger.warn('Unable to load the optional Rust addon; continuing without it.', error);
+      return;
+    }
     context.register(RustModule.id, addon);
   }
 

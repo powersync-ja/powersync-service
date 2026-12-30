@@ -1,4 +1,5 @@
 import { ServiceError } from '@powersync/lib-services-framework';
+import type { MigrationGuard } from '../migrations/PowerSyncMigrationManager.js';
 import * as util from '../util/util-index.js';
 import { BucketStorageFactory } from './BucketStorageFactory.js';
 import { ReportStorage } from './ReportStorage.js';
@@ -19,6 +20,7 @@ export interface ActiveStorage {
 export interface GetStorageOptions {
   // TODO: This should just be the storage config. Update once the slot name prefix coupling has been removed from the storage
   resolvedConfig: util.ResolvedPowerSyncConfig;
+  migrations: MigrationGuard;
 }
 
 /**

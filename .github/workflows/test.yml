@@ -34,11 +34,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      - name: Validate tsconfig references
+      - name: Validate workspace packages and tsconfig references
         run: pnpm validate:tsconfig-references
 
       - name: Check formatting
         run: pnpm format:check
+
+      - name: Audit npm dependencies
+        run: pnpm --filter-prod '@powersync/service-image...' audit --prod --audit-level 'moderate'
 
   build-rust:
     name: Rust

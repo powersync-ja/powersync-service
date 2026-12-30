@@ -98,6 +98,21 @@ export enum ErrorCode {
    */
   PSYNC_S1006 = 'PSYNC_S1006',
 
+  /**
+   * Required storage migrations are pending. Run `migrate up` with the service configuration and retry.
+   */
+  PSYNC_S1007 = 'PSYNC_S1007',
+
+  /**
+   * Storage migration status could not be verified. Check the service logs and access to storage.
+   */
+  PSYNC_S1008 = 'PSYNC_S1008',
+
+  /**
+   * Storage migration history is inconsistent with this PowerSync version. Verify the storage and migration history.
+   */
+  PSYNC_S1009 = 'PSYNC_S1009',
+
   // ## PSYNC_S11xx: Postgres replication issues
 
   /**

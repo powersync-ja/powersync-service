@@ -28,6 +28,7 @@ export class MSSQLModule extends replication.ReplicationModule<types.MSSQLConnec
       id: this.getDefaultId(normalisedConfig.database),
       configuration: context.configuration,
       syncConfigEngine: context.syncConfigEngine,
+      migrations: context.migrations,
       storageEngine: context.storageEngine,
       metricsEngine: context.metricsEngine,
       connectionFactory: connectionFactory,

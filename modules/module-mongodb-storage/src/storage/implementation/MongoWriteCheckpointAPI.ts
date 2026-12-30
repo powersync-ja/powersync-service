@@ -268,10 +268,15 @@ export class MongoWriteCheckpointAPI implements storage.WriteCheckpointAPI {
       // Can happen if we haven't replicated anything yet.
       return null;
     }
-    const lastWriteCheckpoint = await this.db.write_checkpoints.findOne({
-      user_id: user_id,
-      'lsns.1': { $lte: lsn }
-    });
+    const lastWriteCheckpoint = await this.db.write_checkpoints.findOne(
+      {
+        user_id: user_id,
+        'lsns.1': { $lte: lsn }
+      },
+      {
+        sort: { client_id: -1 }
+      }
+    );
     return lastWriteCheckpoint?.client_id ?? null;
   }
 
@@ -296,7 +301,10 @@ export class MongoWriteCheckpointAPI implements storage.WriteCheckpointAPI {
     const updatedWriteCheckpoints = new Map<string, bigint>();
     if (!invalidate) {
       for (let c of changes) {
-        updatedWriteCheckpoints.set(c.user_id, c.client_id);
+        const existing = updatedWriteCheckpoints.get(c.user_id);
+        if (existing == null || c.client_id > existing) {
+          updatedWriteCheckpoints.set(c.user_id, c.client_id);
+        }
       }
     }
 

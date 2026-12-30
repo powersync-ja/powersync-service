@@ -407,7 +407,6 @@ exports[`sync - postgres > storage v1 > sends checkpoint complete line for empty
       "next_after": "1",
     },
   },
-  null,
   {
     "checkpoint_complete": {
       "last_op_id": "1",
@@ -1402,7 +1401,6 @@ exports[`sync - postgres > storage v2 > sends checkpoint complete line for empty
       "next_after": "1",
     },
   },
-  null,
   {
     "checkpoint_complete": {
       "last_op_id": "1",

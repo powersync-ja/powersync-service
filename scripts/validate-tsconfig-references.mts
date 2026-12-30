@@ -116,18 +116,25 @@ async function main() {
 
   const workspaceByName = new Map<string, WorkspacePackageInfo>();
   const duplicatePackageNames = new Map<string, string[]>();
+  const invalidPackageFiles: string[] = [];
 
   for (const item of workspacePackages) {
-    const name = item.manifest.name;
-    if (!name) {
-      continue;
-    }
-
     const relPath = path.relative(ROOT_DIR, item.rootDirRealPath);
     if (relPath == '') {
       continue;
     }
     const refPath = `./${relPath}`;
+    // Without an explicit files list, pnpm can exclude build output via the root .gitignore.
+    const { name, files } = item.manifest;
+    if (
+      !item.manifest.private &&
+      (!Array.isArray(files) || files.length === 0 || files.some((file) => typeof file !== 'string' || !file.trim()))
+    ) {
+      invalidPackageFiles.push(`${refPath}/package.json`);
+    }
+    if (!name) {
+      continue;
+    }
     if (workspaceByName.has(name)) {
       const list = duplicatePackageNames.get(name) ?? [];
       list.push(refPath);
@@ -427,7 +434,14 @@ async function main() {
       });
   }
 
-  // Extra sanity check: duplicate workspace names.
+  if (invalidPackageFiles.length > 0) {
+    hasIssues = true;
+    console.error('Define "files" as a non-empty array of non-blank file patterns in each publishable package:');
+    for (const file of invalidPackageFiles.sort()) {
+      console.error(`  - ${file}`);
+    }
+  }
+
   if (duplicatePackageNames.size > 0) {
     hasIssues = true;
     console.error('Duplicate workspace package names:');
@@ -442,7 +456,7 @@ async function main() {
     return;
   }
 
-  console.log('tsconfig references check passed.');
+  console.log('Workspace package and tsconfig reference checks passed.');
 }
 
 main().catch((error) => {

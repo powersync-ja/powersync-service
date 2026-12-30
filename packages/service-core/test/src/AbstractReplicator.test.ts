@@ -1,6 +1,7 @@
 import type { RouteAPI } from '@/api/RouteAPI.js';
 import { getInvalidLocalSyncConfigStatus } from '@/api/diagnostics.js';
 import { BasicRouterRequest, Context, storage } from '@/index.js';
+import type { MigrationGuard } from '@/migrations/PowerSyncMigrationManager.js';
 import { AbstractReplicationJob } from '@/replication/AbstractReplicationJob.js';
 import { AbstractReplicator, AbstractReplicatorOptions, CreateJobOptions } from '@/replication/AbstractReplicator.js';
 import { reprocess } from '@/routes/endpoints/admin.js';
@@ -10,12 +11,14 @@ import type { ReplicationLock } from '@/storage/ReplicationLock.js';
 import { SyncRulesBucketStorage } from '@/storage/SyncRulesBucketStorage.js';
 import { SyncConfigEngine, SyncConfigResultStatus } from '@/system/SyncConfigEngine.js';
 import type { SyncRulesConfig } from '@/util/config/types.js';
+import { ErrorCode, ServiceError } from '@powersync/lib-services-framework';
 import * as syncConfigParser from '@powersync/service-sync-rules';
 import { describe, expect, it, vi } from 'vitest';
 import { mockServiceContext } from './routes/mocks.js';
 
-type TestReplicatorOptions = Omit<AbstractReplicatorOptions, 'syncConfigEngine'> & {
+type TestReplicatorOptions = Omit<AbstractReplicatorOptions, 'syncConfigEngine' | 'migrations'> & {
   syncConfigEngine?: SyncConfigEngine;
+  migrations?: MigrationGuard;
 };
 class TestReplicator extends AbstractReplicator {
   readonly source: RouteAPI;
@@ -40,7 +43,7 @@ class TestReplicator extends AbstractReplicator {
     } as RouteAPI;
     const syncConfigEngine =
       options.syncConfigEngine ?? new SyncConfigEngine(options.configuration.sync_rules, () => source);
-    super({ ...options, syncConfigEngine });
+    super({ ...options, syncConfigEngine, migrations: options.migrations ?? { async ensureMigrations() {} } });
     this.source = source;
     this.syncConfigEngineForTest = syncConfigEngine;
   }
@@ -77,7 +80,7 @@ class TestReplicator extends AbstractReplicator {
     // Keep startup admission real, but skip the continuous replication loop.
     controller.abort();
     (this as any).abortController = controller;
-    await (this as any).runLoop();
+    await this['runLoop']();
   }
 
   async refreshForTest(
@@ -86,7 +89,7 @@ class TestReplicator extends AbstractReplicator {
     invalid = false
   ): Promise<{ replicationJobStarted: boolean }> {
     (this as any).abortController = new AbortController();
-    return (this as any).refresh({
+    return this['refresh']({
       configuredLock,
       loadedSyncConfig,
       loadedSyncConfigInvalid: invalid,
@@ -438,20 +441,30 @@ const INVALID_CONFIG = /* yaml */ `
 `;
 
 async function makeStartupReplicator(content: string, exitOnError = false, settings?: SyncRulesConfig) {
-  const configureSyncRules = vi.fn(async (_options: storage.UpdateSyncRulesOptions) => ({ updated: false }));
+  const configureSyncRules = vi.fn(storage.BucketStorageFactory.prototype.configureSyncRules);
+  const ensureMigrations = vi.fn(async () => {});
+  const persistSyncConfig = vi.fn(async () => ({}) as PersistedReplicationStream);
+  const getDeployingSyncConfig = vi.fn(async () => null);
   const getActiveSyncConfig = vi.fn();
   const stopProcessingSyncConfigs = vi.fn(async () => {});
   const restartReplication = vi.fn(async (_streamId: number) => {});
+  const getReplicatingReplicationStreams = vi.fn<() => Promise<PersistedReplicationStream[]>>(async () => []);
+  const getStoppedReplicationStreams = vi.fn(async () => []);
   const replicator = new TestReplicator(async () => {}, {
     id: 'test',
+    migrations: { ensureMigrations },
     storageEngine: {
       activeBucketStorage: {
+        factoryOptions: { migrations: { ensureMigrations } },
         configureSyncRules,
+        persistSyncConfig,
         getActiveSyncConfig,
+        getDeployingSyncConfig,
+        getInstance: vi.fn(),
         stopProcessingSyncConfigs,
         restartReplication,
-        getReplicatingReplicationStreams: async () => [],
-        getStoppedReplicationStreams: async () => []
+        getReplicatingReplicationStreams,
+        getStoppedReplicationStreams
       }
     } as unknown as AbstractReplicatorOptions['storageEngine'],
     configuration: {
@@ -459,10 +472,143 @@ async function makeStartupReplicator(content: string, exitOnError = false, setti
       sync_rules: settings ?? { present: true, content, exit_on_error: exitOnError, version_label: 'local' }
     },
     metricsEngine: {} as AbstractReplicatorOptions['metricsEngine'],
-    rateLimiter: {} as AbstractReplicatorOptions['rateLimiter']
+    rateLimiter: { mayPing: () => true } as AbstractReplicatorOptions['rateLimiter']
   });
-  return { replicator, configureSyncRules, getActiveSyncConfig, stopProcessingSyncConfigs, restartReplication };
+  return {
+    replicator,
+    ensureMigrations,
+    configureSyncRules,
+    getDeployingSyncConfig,
+    persistSyncConfig,
+    getActiveSyncConfig,
+    getReplicatingReplicationStreams,
+    getStoppedReplicationStreams,
+    stopProcessingSyncConfigs,
+    restartReplication
+  };
 }
+
+describe('migration checks', () => {
+  const pending = new ServiceError(ErrorCode.PSYNC_S1007, 'Required storage migrations have not been applied');
+
+  it('blocks configured sync config submission while migrations are pending', async () => {
+    const { replicator, ensureMigrations, getDeployingSyncConfig, persistSyncConfig } =
+      await makeStartupReplicator(VALID_CONFIG);
+    ensureMigrations.mockRejectedValue(pending);
+
+    // Surface the migration error before a config lookup can hit a missing storage table.
+    await expect(replicator.runStartupForTest()).rejects.toBe(pending);
+    expect(getDeployingSyncConfig).not.toHaveBeenCalled();
+    expect(persistSyncConfig).not.toHaveBeenCalled();
+  });
+
+  it('skips the startup migration check when the service config has no sync config', async () => {
+    // An API-managed worker has no local config to deploy. Refresh checks migrations when stored work needs a job.
+    const { replicator, ensureMigrations } = await makeStartupReplicator('', false, {
+      present: false,
+      exit_on_error: false
+    });
+    ensureMigrations.mockRejectedValue(pending);
+
+    await expect(replicator.runStartupForTest()).resolves.toBeUndefined();
+    expect(ensureMigrations).not.toHaveBeenCalled();
+  });
+
+  it('blocks job starts until migrations are applied', async () => {
+    const { replicator, ensureMigrations, getReplicatingReplicationStreams, getActiveSyncConfig } =
+      await makeStartupReplicator(VALID_CONFIG);
+    getActiveSyncConfig.mockResolvedValue({ content: { sync_rules_content: VALID_CONFIG, version_label: 'local' } });
+    const lock = vi.fn(async () => ({ sync_rules_id: 1, release: async () => {} }));
+    getReplicatingReplicationStreams.mockResolvedValue([
+      {
+        replicationJobId: 'pending',
+        replicationStreamId: 1,
+        replicationStreamName: 'pending',
+        state: storage.SyncRuleState.PROCESSING,
+        lock
+      } as unknown as PersistedReplicationStream
+    ]);
+    const start = vi.fn();
+    using createJob = vi.spyOn(replicator, 'createJob').mockReturnValue({ start } as unknown as AbstractReplicationJob);
+
+    await replicator.runStartupForTest();
+    expect(ensureMigrations).toHaveBeenCalledOnce();
+
+    // Storage loses migration history after startup while a runnable config is still present.
+    ensureMigrations.mockRejectedValue(pending);
+    const startupLock = { sync_rules_id: 1, release: vi.fn(async () => {}) };
+    await expect(replicator.refreshForTest(startupLock)).resolves.toEqual({ replicationJobStarted: false });
+    expect(startupLock.release).toHaveBeenCalledOnce();
+    expect(lock).not.toHaveBeenCalled();
+    expect(createJob).not.toHaveBeenCalled();
+
+    // Once the operator applies the migrations, the next refresh can start the job.
+    ensureMigrations.mockResolvedValue(undefined);
+    await expect(replicator.refreshForTest()).resolves.toEqual({ replicationJobStarted: true });
+    expect(createJob).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it('keeps existing jobs alive and checks for stopped streams when migrations block a new job', async () => {
+    const { replicator, ensureMigrations, getReplicatingReplicationStreams, getStoppedReplicationStreams } =
+      await makeStartupReplicator('', false, { present: false, exit_on_error: false });
+    const active = {
+      replicationJobId: 'active',
+      replicationStreamId: 1,
+      replicationStreamName: 'active',
+      state: storage.SyncRuleState.ACTIVE
+    } as PersistedReplicationStream;
+    const lock = vi.fn();
+    const replacement = {
+      replicationJobId: 'replacement',
+      replicationStreamId: 2,
+      replicationStreamName: 'replacement',
+      state: storage.SyncRuleState.PROCESSING,
+      lock
+    } as unknown as PersistedReplicationStream;
+    getReplicatingReplicationStreams.mockResolvedValue([active, replacement]);
+    ensureMigrations.mockRejectedValue(pending);
+
+    const keepAlive = vi.fn(async () => {});
+    replicator['replicationJobs'].set('active', { isStopped: false, keepAlive } as unknown as AbstractReplicationJob);
+    replicator['lastPing'] = 0n;
+    const controller = new AbortController();
+    replicator['abortController'] = controller;
+    // Finish this iteration after the failed admission attempt and skip the next one.
+    using logError = vi.spyOn(replicator.loggerForTest, 'error').mockImplementation(() => {
+      controller.abort();
+      return replicator.loggerForTest;
+    });
+
+    await replicator['runLoop']();
+
+    expect(logError).toHaveBeenCalledWith('Cannot start replication jobs because of storage migrations', pending);
+    expect(lock).not.toHaveBeenCalled();
+    expect(keepAlive).toHaveBeenCalledOnce();
+    expect(getStoppedReplicationStreams).toHaveBeenCalledOnce();
+  });
+
+  it.each([{ route: reprocess }, { route: reprocessSyncRules }])(
+    'checks migrations before looking up sync configs in $route.path',
+    async ({ route }) => {
+      const service = mockServiceContext(null);
+      using ensureMigrations = vi.spyOn(service.migrations, 'ensureMigrations').mockRejectedValue(pending);
+      const getDeployingSyncConfig = vi.fn();
+      Object.assign(service.storageEngine.activeBucketStorage, { getDeployingSyncConfig });
+
+      // Even if storage has no config tables yet, reprocess should report the missing migrations.
+      await expect(
+        route.handler({
+          context: { service_context: service } as Context,
+          request: { headers: {}, hostname: '', protocol: 'http' },
+          params: {}
+        })
+      ).rejects.toBe(pending);
+      expect(ensureMigrations).toHaveBeenCalledOnce();
+      expect(getDeployingSyncConfig).not.toHaveBeenCalled();
+    }
+  );
+});
 
 describe('invalid configured sync config', () => {
   it('cancels pending work once at startup without cancelling again on refresh', async () => {

@@ -89,7 +89,7 @@ export const syncStreamReactive: SocketRouteGenerator = (router) =>
           client_params: formattedClientParams
         });
 
-        for await (const data of sync.streamResponse({
+        for await (const batch of sync.streamResponse({
           syncContext: syncContext,
           bucketStorage: bucketStorage,
           syncRules,
@@ -109,37 +109,38 @@ export const syncStreamReactive: SocketRouteGenerator = (router) =>
           if (signal.aborted) {
             break;
           }
-          if (data == null) {
-            continue;
-          }
+          for (const data of batch) {
+            if (signal.aborted) {
+              break;
+            }
+            {
+              const serialized = sync.syncLineToBson(data);
+              responder.onNext({ data: serialized }, false);
+              requestedN--;
+              tracker.addPlaintextDataSynced(serialized.length);
+            }
 
-          {
-            const serialized = sync.syncLineToBson(data);
-            responder.onNext({ data: serialized }, false);
-            requestedN--;
-            tracker.addPlaintextDataSynced(serialized.length);
-          }
-
-          if (requestedN <= 0 && !signal.aborted) {
-            await new Promise<void>((resolve) => {
-              const l = observer.registerListener({
-                request() {
-                  if (requestedN > 0) {
-                    // Management of updating the total requested items is done above
-                    resolve();
-                    l();
-                    signal.removeEventListener('abort', onAbort);
+            if (requestedN <= 0 && !signal.aborted) {
+              await new Promise<void>((resolve) => {
+                const l = observer.registerListener({
+                  request() {
+                    if (requestedN > 0) {
+                      // Management of updating the total requested items is done above
+                      resolve();
+                      l();
+                      signal.removeEventListener('abort', onAbort);
+                    }
                   }
-                }
+                });
+                const onAbort = () => {
+                  // Don't wait here if the request is cancelled
+                  resolve();
+                  l();
+                  signal.removeEventListener('abort', onAbort);
+                };
+                signal.addEventListener('abort', onAbort);
               });
-              const onAbort = () => {
-                // Don't wait here if the request is cancelled
-                resolve();
-                l();
-                signal.removeEventListener('abort', onAbort);
-              };
-              signal.addEventListener('abort', onAbort);
-            });
+            }
           }
         }
         closeReason ??= SyncCloseReason.ServiceClosed;

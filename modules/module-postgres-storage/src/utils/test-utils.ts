@@ -40,7 +40,7 @@ export function postgresTestSetup(factoryOptions: PostgresTestStorageOptions) {
   };
 
   const runMigrations = async (options: { down: boolean; up: boolean }) => {
-    await using migrationManager: PowerSyncMigrationManager = new framework.MigrationManager();
+    await using migrationManager = new PowerSyncMigrationManager();
     await using migrationAgent = factoryOptions.migrationAgent
       ? factoryOptions.migrationAgent(BASE_CONFIG)
       : new PostgresMigrationAgent(BASE_CONFIG);

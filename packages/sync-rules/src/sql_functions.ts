@@ -640,6 +640,7 @@ export function evaluateOperator(op: string, a: SqliteValue, b: SqliteValue): Sq
     case '-':
     case '*':
     case '/':
+    case '%':
       return doMath(op, a, b);
     case '||':
       return concat(a, b);
@@ -672,6 +673,13 @@ export function evaluateOperator(op: string, a: SqliteValue, b: SqliteValue): Sq
       }
       return sqliteBool(false);
     }
+    case '<<':
+      return shift(a, b, true);
+    case '>>':
+      return shift(a, b, false);
+    case '&':
+    case '|':
+      return bitwise(op, a, b);
     default:
       throw new Error(`Operator not supported: ${op}`);
   }
@@ -713,6 +721,7 @@ export function getOperatorReturnType(op: string, left: ExpressionType, right: E
     case '-':
     case '*':
     case '/':
+    case '%':
       if (left.typeFlags == TYPE_INTEGER && right.typeFlags == TYPE_INTEGER) {
         // INT, INT stays INT
         return ExpressionType.INTEGER;
@@ -726,11 +735,13 @@ export function getOperatorReturnType(op: string, left: ExpressionType, right: E
     case '||':
       return ExpressionType.TEXT;
     case 'AND':
-      return ExpressionType.INTEGER;
     case 'OR':
-      return ExpressionType.INTEGER;
     case 'IN':
     case '&&':
+    case '>>':
+    case '<<':
+    case '&':
+    case '|':
       return ExpressionType.INTEGER;
     default:
       return ExpressionType.NONE;
@@ -744,7 +755,7 @@ function doMath(op: string, a: SqliteValue, b: SqliteValue) {
   let na = cast(a, 'numeric') as number | bigint;
   let nb = cast(b, 'numeric') as number | bigint;
 
-  if (op == '/' && nb == 0) {
+  if ((op == '/' || op == '%') && nb == 0) {
     return null;
   }
 
@@ -765,8 +776,41 @@ function doMath(op: string, a: SqliteValue, b: SqliteValue) {
       return (na as any) * (nb as any);
     case '/':
       return (na as any) / (nb as any);
+    case '%':
+      return (na as any) % (nb as any);
     default:
       throw new Error(`Operator not supported: ${op}`);
+  }
+}
+
+function bitwise(op: '&' | '|', a: SqliteValue, b: SqliteValue): bigint | null {
+  const left = cast(a, 'integer');
+  const right = cast(b, 'integer');
+  if (typeof left != 'bigint' || typeof right != 'bigint') return null;
+
+  // Both operands are signed 64-bit integers, so the result is too. asIntN only guards against inputs outside that range.
+  return BigInt.asIntN(64, op == '&' ? left & right : left | right);
+}
+
+function shift(a: SqliteValue, b: SqliteValue, left: boolean): bigint | null {
+  const value = cast(a, 'integer');
+  const amount = cast(b, 'integer');
+  if (typeof value != 'bigint' || typeof amount != 'bigint') return null;
+
+  // A negative amount shifts in the other direction.
+  let shiftLeft = left;
+  let absAmount = amount;
+  if (amount < 0n) {
+    shiftLeft = !left;
+    absAmount = -amount;
+  }
+
+  if (absAmount >= 64n) {
+    return shiftLeft || value >= 0n ? 0n : -1n;
+  } else if (shiftLeft) {
+    return BigInt.asIntN(64, value << absAmount);
+  } else {
+    return value >> absAmount;
   }
 }
 

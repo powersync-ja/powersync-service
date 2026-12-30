@@ -4,6 +4,7 @@ import {
   createCoreAPIMetrics,
   MetricsEngine,
   OpenTelemetryMetricsFactory,
+  PowerSyncMigrationManager,
   RouteAPI,
   RouterEngine,
   ServiceContext,
@@ -88,7 +89,7 @@ export function mockServiceContext(
     metricsEngine: metricsEngine,
     // Not used
     lifeCycleEngine: null as any,
-    migrations: null as any,
+    migrations: new PowerSyncMigrationManager(),
     replicationEngine: null as any,
     serviceMode: null as any
   };

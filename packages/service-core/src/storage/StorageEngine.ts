@@ -1,10 +1,12 @@
 import { BaseObserver, logger, ServiceError } from '@powersync/lib-services-framework';
+import type { MigrationGuard } from '../migrations/PowerSyncMigrationManager.js';
 import { ResolvedPowerSyncConfig } from '../util/util-index.js';
 import { BucketStorageFactory } from './BucketStorageFactory.js';
 import { ActiveStorage, StorageProvider } from './StorageProvider.js';
 
 export type StorageEngineOptions = {
   configuration: ResolvedPowerSyncConfig;
+  migrations: MigrationGuard;
 };
 
 export interface StorageEngineListener {
@@ -45,7 +47,8 @@ export class StorageEngine extends BaseObserver<StorageEngineListener> {
     logger.info('Starting Storage Engine...');
     const { configuration } = this.options;
     this.currentActiveStorage = await this.storageProviders.get(configuration.storage.type)!.getStorage({
-      resolvedConfig: configuration
+      resolvedConfig: configuration,
+      migrations: this.options.migrations
     });
     this.iterateListeners((cb) => cb.storageActivated?.(this.activeBucketStorage));
     this.currentActiveStorage.onFatalError?.((error) => {

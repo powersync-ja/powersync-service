@@ -159,6 +159,8 @@ export const reprocess = routeDefinition({
     const {
       context: { service_context }
     } = payload;
+    // Report missing migrations before reading the configs needed to build the replacement.
+    await service_context.migrations.ensureMigrations();
     const {
       storageEngine: { activeBucketStorage }
     } = service_context;

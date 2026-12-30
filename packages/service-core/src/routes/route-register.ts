@@ -74,10 +74,11 @@ export function registerFastifyRoutes(
             response = serviceErrorToResponse(serviceError);
           }
 
+          let clientClosed = false;
           try {
-            await respond(reply, response);
+            ({ clientClosed } = await respond(reply, response));
           } finally {
-            await response.afterSend?.({ clientClosed: request.socket.closed });
+            await response.afterSend?.({ clientClosed });
             requestLogger.info(`${e.method} ${request.url}`, {
               duration_ms: Math.round(new Date().valueOf() - startTime.valueOf() + Number.EPSILON),
               status: response.status,
@@ -186,10 +187,24 @@ function fastifyErrorToResponse(error: any): router.RouterResponse<ErrorResponse
   return serviceErrorToResponse(errors.asServiceError(error));
 }
 
-async function respond(reply: FastifyReply, response: router.RouterResponse) {
+function respond(reply: FastifyReply, response: router.RouterResponse) {
   Object.keys(response.headers).forEach((key) => {
     reply.header(key, response.headers[key]);
   });
+
+  const closed = new Promise<{ clientClosed: boolean }>((resolve) => {
+    if (reply.raw.closed) {
+      resolve({ clientClosed: true });
+    } else {
+      reply.raw.once('close', () => resolve({ clientClosed: !reply.raw.writableFinished }));
+    }
+  });
+
   reply.status(response.status);
-  await reply.send(response.data);
+
+  // This returns a promise, but is deliberately not awaited: It stays pending indefinitely if the client disconnects
+  // before we're able to complete the response (https://github.com/fastify/fastify/security/advisories/GHSA-xf8g-mcp2-r5vm).
+  // We wait for a close event instead, which covers both normal completions and disconnections.
+  reply.send(response.data);
+  return closed;
 }

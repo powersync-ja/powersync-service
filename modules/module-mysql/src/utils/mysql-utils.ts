@@ -65,6 +65,12 @@ export function createPool(config: types.NormalizedMySQLConnectionConfig, option
     // 7200 seconds applies, which is too late for common 3600 second firewall idle timeouts.
     enableKeepAlive: true,
     keepAliveInitialDelay: TCP_KEEPALIVE_INITIAL_DELAY,
+    // The mysql2 package rejects caching_sha2_password and sha256_password without TLS because they're insecure and
+    // can leak the password. This breaks our tests, and is probably fine to leave enabled since connecting without TLS
+    // is insecure regardless of this option.
+    // For context, see https://github.com/sidorares/node-mysql2/commit/cdf1b82e4a454405cf2bf7ffc8404228e4cd8963
+    allowPublicKeyRetrieval: true,
+
     // Apply URL connection parameters (explicit options override these via spread below)
     ...(params.connectTimeout != null ? { connectTimeout: params.connectTimeout } : {}),
     ...(params.connectionLimit != null ? { connectionLimit: params.connectionLimit } : {}),

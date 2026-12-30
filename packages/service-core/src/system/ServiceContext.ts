@@ -1,4 +1,4 @@
-import { container, LifeCycledSystem, MigrationManager, ServiceIdentifier } from '@powersync/lib-services-framework';
+import { container, LifeCycledSystem, ServiceIdentifier } from '@powersync/lib-services-framework';
 
 import { EventsEngine } from '../events/EventsEngine.js';
 import { framework } from '../index.js';
@@ -18,7 +18,7 @@ export interface ServiceContext {
   replicationEngine: replication.ReplicationEngine | null;
   routerEngine: routes.RouterEngine;
   storageEngine: storage.StorageEngine;
-  migrations: PowerSyncMigrationManager;
+  readonly migrations: PowerSyncMigrationManager;
   syncContext: SyncContext;
   /**
    * Shared parsing and admission. The configured snapshot covers filesystem, Base64, or inline YAML
@@ -51,6 +51,7 @@ export interface ServiceContextOptions {
  * This controls registering, initializing and the lifecycle of various services.
  */
 export class ServiceContextContainer implements ServiceContext {
+  readonly migrations: PowerSyncMigrationManager;
   configuration: utils.ResolvedPowerSyncConfig;
   lifeCycleEngine: LifeCycledSystem;
   storageEngine: storage.StorageEngine;
@@ -68,8 +69,15 @@ export class ServiceContextContainer implements ServiceContext {
 
     this.lifeCycleEngine = new LifeCycledSystem();
 
+    this.migrations = new PowerSyncMigrationManager();
+    container.register(framework.ContainerImplementation.MIGRATION_MANAGER, this.migrations);
+    this.lifeCycleEngine.withLifecycle(this.migrations, {
+      stop: (manager) => manager[Symbol.asyncDispose]()
+    });
+
     this.storageEngine = new storage.StorageEngine({
-      configuration
+      configuration,
+      migrations: this.migrations
     });
     this.storageEngine.registerListener({
       storageFatalError: (error) => {
@@ -102,14 +110,6 @@ export class ServiceContextContainer implements ServiceContext {
       maxParameterQueryResults: configuration.api_parameters.max_parameter_query_results
     });
 
-    const migrationManager = new MigrationManager();
-    container.register(framework.ContainerImplementation.MIGRATION_MANAGER, migrationManager);
-
-    this.lifeCycleEngine.withLifecycle(migrationManager, {
-      // Migrations should be executed before the system starts
-      start: () => migrationManager[Symbol.asyncDispose]()
-    });
-
     this.lifeCycleEngine.withLifecycle(this.eventsEngine, {
       stop: (emitterEngine) => emitterEngine.shutDown()
     });
@@ -121,10 +121,6 @@ export class ServiceContextContainer implements ServiceContext {
 
   get metricsEngine(): metrics.MetricsEngine {
     return container.getImplementation(metrics.MetricsEngine);
-  }
-
-  get migrations(): PowerSyncMigrationManager {
-    return container.getImplementation(framework.ContainerImplementation.MIGRATION_MANAGER);
   }
 
   /**

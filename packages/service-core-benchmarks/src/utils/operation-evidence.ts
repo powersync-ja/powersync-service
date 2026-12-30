@@ -124,7 +124,7 @@ export function operationMatchesRow(operation: ObservedOperation | undefined, ex
   }
 }
 
-/** Incrementally traverse the existing bucket API, including its batch-end pagination marker. */
+/** Incrementally traverse the existing bucket API, including its terminal chunk pagination hint. */
 export async function readBucketEvidence(options: {
   storage: storage.SyncRulesBucketStorage;
   checkpoint: storage.ReplicationCheckpoint;
@@ -139,17 +139,19 @@ export async function readBucketEvidence(options: {
     let hasMore = false;
     for await (const chunk of options.storage.getBucketDataBatch(options.checkpoint, [...remaining.values()])) {
       options.signal?.throwIfAborted();
-      if (storage.isBatchEnd(chunk)) {
-        if (!chunk.hasMore) return accumulator.summary();
-        hasMore = true;
-        break;
-      }
       for (const operation of chunk.chunkData.data) accumulator.add(chunk.chunkData.bucket, operation);
       if (chunk.chunkData.has_more) {
         const request = remaining.get(chunk.chunkData.bucket)!;
         remaining.set(chunk.chunkData.bucket, { ...request, start: BigInt(chunk.chunkData.next_after) });
         hasMore = true;
       } else remaining.delete(chunk.chunkData.bucket);
+      if (chunk.requestHasMore != null) {
+        if (!chunk.requestHasMore) {
+          return accumulator.summary();
+        }
+        hasMore = true;
+        break;
+      }
     }
     if (!hasMore) break;
   }

@@ -1,5 +1,11 @@
 # @powersync/service-errors
 
+## 0.6.4
+
+### Patch Changes
+
+- 32e22cb: Check storage migrations before deploying a new sync config, reprocessing a sync config, or starting a replication job. Report pending, unreadable, and inconsistent migration history with distinct error codes. Existing replication jobs continue receiving heartbeats while new jobs wait.
+
 ## 0.6.3
 
 ### Patch Changes

@@ -1,5 +1,58 @@
 # @powersync/service-module-convex
 
+## 0.4.18
+
+### Patch Changes
+
+- c0dfa65: Include compiled JavaScript and TypeScript declarations in published packages when packing with pnpm 12.
+- Updated dependencies [c0dfa65]
+  - @powersync/service-core@1.32.4
+  - @powersync/service-types@0.22.1
+
+## 0.4.17
+
+### Patch Changes
+
+- Updated dependencies [3348425]
+- Updated dependencies [b639ca8]
+  - @powersync/service-sync-rules@0.45.6
+  - @powersync/service-core@1.32.3
+  - @powersync/lib-services-framework@0.10.12
+
+## 0.4.16
+
+### Patch Changes
+
+- Updated dependencies [2c5a8a3]
+  - @powersync/lib-services-framework@0.10.11
+  - @powersync/service-core@1.32.2
+
+## 0.4.15
+
+### Patch Changes
+
+- Updated dependencies [9b9844f]
+- Updated dependencies [c0b7e6a]
+  - @powersync/service-core@1.32.1
+  - @powersync/service-sync-rules@0.45.5
+  - @powersync/lib-services-framework@0.10.10
+
+## 0.4.14
+
+### Patch Changes
+
+- e4f7204: Update mongodb driver to 7.10.0.
+- Updated dependencies [4d8334d]
+- Updated dependencies [e72e251]
+- Updated dependencies [4fe0c64]
+- Updated dependencies [adbe85a]
+- Updated dependencies [32e22cb]
+- Updated dependencies [e4f7204]
+  - @powersync/service-core@1.32.0
+  - @powersync/service-types@0.22.0
+  - @powersync/lib-services-framework@0.10.9
+  - @powersync/service-sync-rules@0.45.4
+
 ## 0.4.13
 
 ### Patch Changes

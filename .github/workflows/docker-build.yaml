@@ -1,0 +1,193 @@
+# Reusable workflow that builds and pushes the multi-platform powersync-service Docker image.
+#
+# Each platform is built on a native runner, since compiling the Rust addon under QEMU emulation is very slow. The
+# platform images are pushed to Docker Hub by digest, then the merge job combines them into one tagged image index
+# with docker buildx imagetools.
+# This follows https://docs.docker.com/build/ci/github-actions/multi-platform/#distribute-build-across-multiple-runners.
+#
+# Docker Hub only issues a token to the calling workflows and refs that its OIDC connection rules allow. The rules match
+# workflow_ref in the subject claim, which the repository's OIDC subject template includes.
+name: Docker Image Build
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The service version, used in the image labels and annotations
+        type: string
+        required: true
+      tags:
+        description: Newline-separated image tags, without the registry
+        type: string
+        required: true
+      source-patch:
+        description: Name of an artifact containing source.patch, applied to the checkout before building
+        type: string
+        required: false
+    secrets:
+      DOCKERHUB_OIDC_CONNECTIONID:
+        required: true
+      DOCKERHUB_USERNAME:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }} image
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      # Docker Hub OIDC login
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download source patch
+        if: ${{ inputs.source-patch }}
+        uses: actions/download-artifact@v5
+        with:
+          name: ${{ inputs.source-patch }}
+          path: ${{ runner.temp }}/source-patch
+
+      - name: Apply source patch
+        if: ${{ inputs.source-patch }}
+        run: git apply "$RUNNER_TEMP/source-patch/source.patch"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Docker login
+        uses: docker/login-action@v4
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ secrets.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+
+      - name: Extract metadata for the image
+        uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ vars.DOCKER_REGISTRY }}
+          labels: |
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.vendor=Journey Mobile, Inc
+          annotations: |
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.vendor=Journey Mobile, Inc
+        env:
+          # The merge job annotates the final image index.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest
+
+      - name: Build image and push by digest
+        uses: docker/build-push-action@v7
+        id: build
+        with:
+          pull: true
+          platforms: ${{ matrix.platform }}
+          cache-from: type=gha,scope=docker-${{ matrix.arch }}
+          cache-to: type=gha,scope=docker-${{ matrix.arch }},mode=max,ignore-error=true
+          context: .
+          file: ./service/Dockerfile
+          # Tags are only added by the merge job.
+          outputs: type=image,name=${{ vars.DOCKER_REGISTRY }},push-by-digest=true,name-canonical=true,push=true
+
+          # Add labels and annotations from metadata-action above.
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          # Note: This includes build args in the published provenance.
+          # Do not use this if secrets are passed in as args.
+          provenance: mode=max
+          # Pre-generate an SBOM file, which can be used for vulnerability scanning or listing licenses.
+          sbom: true
+
+      - name: Export digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          # Only needed by the merge job, or when re-running failed jobs.
+          retention-days: 1
+          # Allows re-running failed jobs.
+          overwrite: true
+
+  merge:
+    name: Merge and tag image
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: read
+      # Docker Hub OIDC login
+      id-token: write
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v5
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: docker-digests-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Docker login
+        uses: docker/login-action@v4
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ secrets.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+
+      - name: Extract metadata for the image index
+        uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ vars.DOCKER_REGISTRY }}
+          annotations: |
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.vendor=Journey Mobile, Inc
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
+
+      - name: Create and push the image index
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          args=()
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              args+=(--tag "$IMAGE:$tag")
+            fi
+          done <<< "$TAGS"
+          while IFS= read -r annotation; do
+            args+=(--annotation "$annotation")
+          done < <(jq -r '.annotations[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          for digest in *; do
+            args+=("$IMAGE@sha256:$digest")
+          done
+
+          docker buildx imagetools create "${args[@]}"
+        env:
+          IMAGE: ${{ vars.DOCKER_REGISTRY }}
+          TAGS: ${{ inputs.tags }}

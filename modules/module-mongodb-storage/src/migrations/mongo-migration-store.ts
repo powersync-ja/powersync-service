@@ -37,9 +37,11 @@ export const createMongoMigrationStore = (db: mongo.Db): migrations.MigrationSto
         last_run = last_run.replace(extension, '');
       }
 
+      // Strip .js from stored log names so the pending migration check can match them
+      // against the extensionless IDs produced by the migration loader.
       return {
         last_run,
-        log: state.log || []
+        log: (state.log ?? []).map((entry) => ({ ...entry, name: entry.name.replace(/\.js$/, '') }))
       };
     },
 

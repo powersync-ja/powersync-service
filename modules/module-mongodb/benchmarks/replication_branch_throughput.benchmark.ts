@@ -1,7 +1,7 @@
 import { createCheckpoint, STANDALONE_CHECKPOINT_ID } from '@module/replication/MongoRelation.js';
 import { DEFAULT_MONGO_REPLICATION_QUERY_PROVIDER } from '@module/replication/MongoReplicationQueryProvider.js';
 import { createMongoReplicationStreamBatch } from '@module/replication/MongoReplicationStream.js';
-import { isBatchEnd, unsettledPromise } from '@powersync/service-core';
+import { unsettledPromise } from '@powersync/service-core';
 import { bucketRequest } from '@powersync/service-core-tests';
 import { performance } from 'node:perf_hooks';
 import { setTimeout } from 'node:timers/promises';
@@ -168,19 +168,15 @@ async function measure({ factory, storageVersion }: StorageVersionTestContext) {
       [bucketRequest(parsed, 'global|0[]', after)],
       { limit: 8, chunkLimitBytes: 8 * 1024 * 1024 }
     )) {
-      if (isBatchEnd(chunk)) {
-        hasMore = chunk.hasMore;
-      } else {
-        after = BigInt(chunk.chunkData.next_after);
-        hasMore = chunk.chunkData.has_more;
-        for (const row of chunk.chunkData.data ?? []) {
-          if (row.op != 'PUT') {
-            continue;
-          }
-          rowCount++;
-          ids.add(row.object_id!);
-          expect(JSON.parse(row.data!).payload).toBe(PAYLOAD);
+      after = BigInt(chunk.chunkData.next_after);
+      hasMore = chunk.requestHasMore ?? chunk.chunkData.has_more;
+      for (const row of chunk.chunkData.data ?? []) {
+        if (row.op != 'PUT') {
+          continue;
         }
+        rowCount++;
+        ids.add(row.object_id!);
+        expect(JSON.parse(row.data!).payload).toBe(PAYLOAD);
       }
     }
     if (hasMore && after <= previousAfter) {

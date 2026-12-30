@@ -1,5 +1,17 @@
 # @powersync/service-types
 
+## 0.22.1
+
+### Patch Changes
+
+- c0dfa65: Include compiled JavaScript and TypeScript declarations in published packages when packing with pnpm 12.
+
+## 0.22.0
+
+### Minor Changes
+
+- 4d8334d: Add `/api/admin/v1/validate-token` endpoint, which checks a client token and returns why it's rejected.
+
 ## 0.21.0
 
 ### Minor Changes

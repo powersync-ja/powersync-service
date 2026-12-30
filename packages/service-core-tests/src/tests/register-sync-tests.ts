@@ -99,7 +99,7 @@ export function registerSyncTests(
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage: bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -161,7 +161,7 @@ bucket_definitions:
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -220,7 +220,7 @@ streams:
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -317,7 +317,7 @@ bucket_definitions:
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -481,7 +481,7 @@ bucket_definitions:
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -629,7 +629,7 @@ bucket_definitions:
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -778,7 +778,7 @@ bucket_definitions:
     });
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -843,7 +843,7 @@ bucket_definitions:
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -872,7 +872,7 @@ bucket_definitions:
 
     const bucketStorage = await await getTestStorage(f, syncRules);
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -904,7 +904,7 @@ bucket_definitions:
     await writer.markAllSnapshotDone('0/0');
     await writer.keepalive('0/0');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -973,7 +973,7 @@ bucket_definitions:
     await writer.markAllSnapshotDone('0/0');
     await writer.keepalive('0/0');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -1049,7 +1049,7 @@ bucket_definitions:
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -1114,7 +1114,7 @@ bucket_definitions:
     await writer.markAllSnapshotDone('0/0');
     await writer.keepalive('0/0');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -1184,7 +1184,7 @@ bucket_definitions:
 
     const exp = Date.now() / 1000 + 0.1;
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -1241,7 +1241,7 @@ bucket_definitions:
       throw new storage.CheckpointChecksumInvalidatedError(checkpoint.checkpoint, buckets[0].bucket);
     });
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -1335,7 +1335,7 @@ bucket_definitions:
 
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -1502,7 +1502,7 @@ bucket_definitions:
     });
     await writer.commit('0/1');
 
-    const stream = sync.streamResponse({
+    const stream = streamResponseLines({
       syncContext,
       bucketStorage,
       syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -1623,7 +1623,7 @@ bucket_definitions:
       token: new JwtPayload({ sub: 'test', exp: Date.now() / 1000 + 10 }),
       isEncodingAsBson: false
     };
-    const stream1 = sync.streamResponse(params);
+    const stream1 = streamResponseLines(params);
     const lines1 = await consumeCheckpointLines(stream1);
 
     // If write checkpoints are not correctly filtered, this may already
@@ -1641,7 +1641,7 @@ bucket_definitions:
 
     // At this point the LSN has advanced, so the write checkpoint should be
     // included in the next checkpoint message.
-    const stream2 = sync.streamResponse(params);
+    const stream2 = streamResponseLines(params);
     const lines2 = await consumeCheckpointLines(stream2);
     expect(lines2[0]).toMatchObject({
       checkpoint: expect.objectContaining({
@@ -1697,7 +1697,7 @@ config:
       });
       await writer.commit('0/1');
 
-      const stream = sync.streamResponse({
+      const stream = streamResponseLines({
         syncContext,
         bucketStorage: bucketStorage,
         syncRules: bucketStorage.getParsedSyncRules(test_utils.PARSE_OPTIONS),
@@ -1784,4 +1784,13 @@ async function consumeCheckpointLines(
   iterable: AsyncIterable<utils.StreamingSyncLine | string | null>
 ): Promise<any[]> {
   return getCheckpointLines(iterable[Symbol.asyncIterator](), { consume: true });
+}
+
+/** Flatten batches only in tests that exercise individual protocol lines and existing snapshots. */
+async function* streamResponseLines(options: sync.SyncStreamParameters) {
+  for await (const batch of sync.streamResponse(options)) {
+    for (const line of batch) {
+      yield line;
+    }
+  }
 }

@@ -75,6 +75,7 @@ export class MongoStorageProvider implements storage.StorageProvider {
             maxStalenessSeconds: decodedConfig.bulk_read_preference == 'primary' ? undefined : 90
           });
     const syncStorageFactory = new MongoBucketStorage(database, {
+      migrations: options.migrations,
       chunkCompactionConcurrency,
       replicationBatchSize: decodedConfig.replication_batch_size,
       replicationStreamNamePrefix: resolvedConfig.slot_name_prefix,

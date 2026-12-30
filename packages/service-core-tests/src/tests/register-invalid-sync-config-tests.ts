@@ -28,7 +28,7 @@ const INVALID_CONFIG = /* yaml */ `
  */
 class ConfigTestReplicator extends AbstractReplicator {
   readonly syncConfigEngine: SyncConfigEngine;
-  constructor(options: Omit<AbstractReplicatorOptions, 'syncConfigEngine'>) {
+  constructor(options: Omit<AbstractReplicatorOptions, 'syncConfigEngine' | 'migrations'>) {
     const syncConfigEngine = new SyncConfigEngine(
       options.configuration.sync_rules,
       () =>
@@ -36,7 +36,7 @@ class ConfigTestReplicator extends AbstractReplicator {
           getParseSyncRulesOptions: () => ({ defaultSchema: 'public' })
         }) as RouteAPI
     );
-    super({ ...options, syncConfigEngine });
+    super({ ...options, syncConfigEngine, migrations: { async ensureMigrations() {} } });
     this.syncConfigEngine = syncConfigEngine;
   }
 

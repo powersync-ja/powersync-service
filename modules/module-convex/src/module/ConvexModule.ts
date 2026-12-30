@@ -28,6 +28,7 @@ export class ConvexModule extends replication.ReplicationModule<types.ConvexConn
       id: this.getDefaultId(normalizedConfig.deployment_url),
       configuration: context.configuration,
       syncConfigEngine: context.syncConfigEngine,
+      migrations: context.migrations,
       storageEngine: context.storageEngine,
       metricsEngine: context.metricsEngine,
       connectionFactory,

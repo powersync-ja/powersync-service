@@ -151,9 +151,10 @@ export interface SyncRulesBucketStorage
    * The batch may not contain all data for the checkpoint, if the checkpoint is large. The caller must
    * continue querying if either:
    * 1. The last chunk for any bucket has has_more = true.
-   * 2. A SyncBucketDataBatchEnd is returned with hasMore = true.
+   * 2. The final chunk has requestHasMore = true (the request-wide hint).
    *
-   * The first check can be skipped if a SyncBucketDataBatchEnd is returned with hasMore = false.
+   * A defined chunk.requestHasMore overrides the per-bucket hints. With requestHasMore = false, all requested
+   * data has been read through the checkpoint. An empty batch may simply end the iterator.
    *
    * @param checkpoint the checkpoint
    * @param dataBuckets current bucket states
@@ -163,7 +164,7 @@ export interface SyncRulesBucketStorage
     checkpoint: ReplicationCheckpoint,
     dataBuckets: BucketDataRequest[],
     options?: BucketDataBatchOptions
-  ): AsyncIterable<SyncBucketDataChunk | SyncBucketDataBatchEnd>;
+  ): AsyncIterable<SyncBucketDataChunk>;
 
   /**
    * Compute checksums for a given list of buckets.
@@ -501,20 +502,13 @@ export interface BucketDataBatchOptions {
 export interface SyncBucketDataChunk {
   chunkData: util.SyncBucketData;
   targetOp: util.InternalOpId | null;
-}
-
-export interface SyncBucketDataBatchEnd {
   /**
-   * True if there may be more data for this checkpoint, and the caller should continue querying.
-   *
-   * This is different from `SyncBucketDataChunk.has_more`, which is per-bucket. This is a global signal for the
-   * entire request, and may be true even if there is no returned chunk with has_more: true.
+   * Marks the final chunk of this storage batch. All progress and invalidation metadata must
+   * already have been reported. The consumer may close the iterator after processing this chunk.
+   * False means every requested bucket has been read through the checkpoint, allowing completion
+   * alongside the data without another read. True means another storage batch may be needed.
    */
-  hasMore: boolean;
-}
-
-export function isBatchEnd(chunk: SyncBucketDataChunk | SyncBucketDataBatchEnd): chunk is SyncBucketDataBatchEnd {
-  return (chunk as SyncBucketDataBatchEnd).hasMore !== undefined;
+  requestHasMore?: boolean;
 }
 
 export interface ReplicationCheckpoint {

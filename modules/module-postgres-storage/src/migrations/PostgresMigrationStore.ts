@@ -39,7 +39,14 @@ export class PostgresMigrationStore implements migrations.MigrationStore {
         1
     `
       .decoded(models.Migration)
-      .first();
+      .first()
+      .catch((error: unknown) => {
+        // An uninitialized database has no migration table yet.
+        if (error instanceof Error && error.name === 'PgError.42P01') {
+          return undefined;
+        }
+        throw error;
+      });
 
     if (!res) {
       return;

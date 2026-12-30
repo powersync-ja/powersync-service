@@ -11,14 +11,14 @@ import { NOTIFICATION_CHANNEL, STORAGE_SCHEMA_NAME } from '../utils/db.js';
 import { PostgresSyncRulesStorage } from './PostgresSyncRulesStorage.js';
 import { PostgresPersistedReplicationStream } from './sync-rules/PostgresPersistedSyncConfigContent.js';
 
-export type PostgresBucketStorageOptions = {
+export interface PostgresBucketStorageOptions extends storage.BucketStorageFactoryOptions {
   config: NormalizedPostgresStorageConfig;
   replicationStreamNamePrefix: string;
   checksumCacheTtlMs?: number;
   defaultStorageVersion?: number;
-};
+}
 
-export class PostgresBucketStorageFactory extends storage.BucketStorageFactory {
+export class PostgresBucketStorageFactory extends storage.BucketStorageFactory<PostgresPersistedReplicationStream> {
   [framework.DO_NOT_LOG] = true;
   readonly db: lib_postgres.DatabaseClient;
   public readonly replicationStreamNamePrefix: string;
@@ -26,7 +26,7 @@ export class PostgresBucketStorageFactory extends storage.BucketStorageFactory {
   private activeStorageCache: storage.SyncRulesBucketStorage | undefined;
 
   constructor(protected options: PostgresBucketStorageOptions) {
-    super();
+    super(options);
     this.db = new lib_postgres.DatabaseClient({
       config: options.config,
       schema: STORAGE_SCHEMA_NAME,
@@ -171,7 +171,9 @@ export class PostgresBucketStorageFactory extends storage.BucketStorageFactory {
     `.execute();
   }
 
-  async updateSyncRules(options: storage.UpdateSyncRulesOptions): Promise<PostgresPersistedReplicationStream> {
+  protected async persistSyncConfig(
+    options: storage.UpdateSyncRulesOptions
+  ): Promise<PostgresPersistedReplicationStream> {
     return this.db.transaction((db) => this.updateSyncRulesInTransaction(options, db));
   }
 
