@@ -4,9 +4,30 @@ import { storage, updateSyncRulesFromYaml } from '@powersync/service-core';
 import { compactActive, getTestStorage, register, test_utils } from '@powersync/service-core-tests';
 import { describe, expect, test } from 'vitest';
 import { MongoSyncBucketStorage } from '../../src/storage/implementation/createMongoSyncBucketStorage.js';
+import { CommonSourceTableDocument } from '../../src/storage/implementation/models.js';
 import { VersionedPowerSyncMongoV3 } from '../../src/storage/implementation/v3/VersionedPowerSyncMongoV3.js';
+import { mongoTableId } from '../../src/utils/util.js';
 import { env } from './env.js';
 import { INITIALIZED_MONGO_STORAGE_FACTORY, TEST_STORAGE_VERSIONS } from './util.js';
+
+const readStoredSnapshotProgress: register.SnapshotProgressTestOptions['readStoredSnapshotProgress'] = async ({
+  bucketStorage,
+  table
+}) => {
+  const mongoStorage = bucketStorage as MongoSyncBucketStorage;
+  const doc = (await mongoStorage.db
+    .commonSourceTables(mongoStorage.replicationStreamId)
+    .findOne({ _id: mongoTableId(table.id) })) as (CommonSourceTableDocument & { snapshot_done?: boolean }) | null;
+  if (doc == null) {
+    return null;
+  }
+  return {
+    snapshotDone: doc.snapshot_done ?? true,
+    totalEstimatedCount: doc.snapshot_status?.total_estimated_count ?? null,
+    replicatedCount: doc.snapshot_status?.replicated_count ?? null,
+    lastKey: doc.snapshot_status?.last_key?.buffer ?? null
+  };
+};
 
 for (let storageVersion of TEST_STORAGE_VERSIONS) {
   describe(`Mongo Sync Bucket Storage - Parameters - v${storageVersion}`, () =>
@@ -21,6 +42,12 @@ for (let storageVersion of TEST_STORAGE_VERSIONS) {
 
   describe(`Mongo Sync Bucket Storage - Checkpoints - v${storageVersion}`, () =>
     register.registerDataStorageCheckpointTests({ ...INITIALIZED_MONGO_STORAGE_FACTORY, storageVersion }));
+
+  describe(`Mongo Sync Bucket Storage - Snapshot progress - v${storageVersion}`, () =>
+    register.registerSnapshotProgressTests(
+      { ...INITIALIZED_MONGO_STORAGE_FACTORY, storageVersion },
+      { readStoredSnapshotProgress }
+    ));
 
   describe(`Mongo Sync Bucket Storage - write checkpoint metadata - v${storageVersion}`, () => {
     test('uses checkpoint_requested_at as the client-requested checkpoint marker', async () => {

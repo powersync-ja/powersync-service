@@ -573,6 +573,15 @@ export class MongoBucketStorage extends storage.BucketStorageFactory<MongoPersis
       },
       { session }
     );
+    // Cleans up the snapshot status for all completed tables except for in progress snapshots (of the ACTIVE config, or of a replaced PROCESSING config)
+    // This acts as an extra safeguard to ensure the new config does not report stale progress counts
+    await versioned
+      .sourceTables(existing._id)
+      .updateMany(
+        { snapshot_done: true, snapshot_status: { $exists: true } },
+        { $unset: { snapshot_status: 1 } },
+        { session }
+      );
     const syncConfigStates = [
       ...existing.sync_configs.filter((config) => config.state == storage.SyncRuleState.ACTIVE),
       syncConfigState

@@ -1299,6 +1299,7 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
           stopReplicationStreamPipeline(),
           { session }
         );
+        await this.clearRetainedSnapshotProgress(session);
         activated = true;
       } else if (
         doc.state == storage.SyncRuleState.ACTIVE &&
@@ -1324,6 +1325,7 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
             ]
           }
         );
+        await this.clearRetainedSnapshotProgress(session);
         activated = true;
       } else if (doc.state != storage.SyncRuleState.PROCESSING && doc.state != storage.SyncRuleState.ACTIVE) {
         needsFutureActivationCheck = false;
@@ -1338,6 +1340,19 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
     } else if (!needsFutureActivationCheck) {
       this.needsActivationV3 = false;
     }
+  }
+
+  /**
+   * Clear the snapshot progress retained for completed tables on this stream
+   */
+  private async clearRetainedSnapshotProgress(session: lib_mongo.mongo.ClientSession) {
+    await this.db
+      .sourceTables(this.replicationStreamId)
+      .updateMany(
+        { snapshot_done: true, snapshot_status: { $exists: true } },
+        { $unset: { snapshot_status: 1 } },
+        { session }
+      );
   }
 
   private syncConfigMetadataUpdate(syncConfigIds: bson.ObjectId[], set: lib_mongo.mongo.Document) {
@@ -1421,18 +1436,22 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
 
     await this.withTransaction(async () => {
       const writes = this.db.createWriteBatch(session, { ordered: false });
-      writes.updateMany(
-        this.db.sourceTables(this.replicationStreamId),
-        { _id: { $in: ids } },
+      writes.updateMany(this.db.sourceTables(this.replicationStreamId), { _id: { $in: ids } }, [
         {
           $set: {
-            snapshot_done: true
-          },
-          $unset: {
-            snapshot_status: 1
+            snapshot_done: true,
+            // Clear the resume key, but keep the counts: a PROCESSING sync config's snapshot progress still includes
+            // completed tables. Tables that never recorded progress get no snapshot_status.
+            snapshot_status: {
+              $cond: [
+                { $eq: [{ $type: '$snapshot_status' }, 'object'] },
+                { $mergeObjects: ['$snapshot_status', { last_key: null }] },
+                '$$REMOVE'
+              ]
+            }
           }
         }
-      );
+      ]);
 
       if (no_checkpoint_before_lsn != null && syncConfigIds.length > 0) {
         writes.updateOne(
@@ -1457,6 +1476,8 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
     return tables.map((table) => {
       const copy = table.clone();
       copy.snapshotComplete = true;
+      // Retained counts stay in storage only: in memory, snapshotStatus is resume state.
+      copy.snapshotStatus = undefined;
       return copy;
     });
   }
