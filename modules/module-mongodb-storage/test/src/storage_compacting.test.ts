@@ -8,7 +8,7 @@ import { CompactionLease } from '@module/storage/implementation/v3/CompactionLea
 import { BucketDataDocumentV3 } from '@module/storage/implementation/v3/models.js';
 import { ObjectStorageError } from '@module/storage/implementation/v3/object-storage/ObjectStorage.js';
 import { VersionedPowerSyncMongoV3 } from '@module/storage/implementation/v3/VersionedPowerSyncMongoV3.js';
-import { mongoTestStorageFactoryGenerator } from '@module/utils/test-utils.js';
+import { connectMongoForTests, mongoTestStorageFactoryGenerator } from '@module/utils/test-utils.js';
 import { replicaIdToSubkey } from '@module/utils/util.js';
 import { logger as defaultLogger } from '@powersync/lib-services-framework';
 import {
@@ -2213,6 +2213,60 @@ bucket_definitions:
     const usage = await db.objectStorageUsage.find({ '_id.g': ctx.replicationStreamId }).toArray();
     const activeBytes = usage.reduce((sum, doc) => sum + BigInt(doc.definitions[ctx.definitionId] ?? 0), 0n);
     expect(activeBytes).toBe(documents.reduce((sum, doc) => sum + BigInt(doc.storage_ref!.file_size), 0n));
+  });
+
+  test('claiming a chunk group leaves connections for a concurrent replication transaction', async () => {
+    const bucketCount = 32;
+    const url = new URL(env.MONGO_TEST_URL);
+    // Fewer connections than buckets in a group, like the default storage pool size.
+    url.searchParams.set('maxPoolSize', '8');
+    const generator = mongoTestStorageFactoryGenerator({ url: url.toString(), isCI: env.CI });
+    const { bucketStorage, collection, bucketStateCollection, ctx, sourceTableId, db } = await setupV3(generator);
+    for (let i = 0; i < bucketCount; i++) {
+      const bucket = `global[${i}]`;
+      const documents = [1, 2].map((id) =>
+        serializeBucketData(bucket, [makeOp(id, String(id), 'data', ctx, sourceTableId)])
+      );
+      await collection.insertMany(documents);
+      await bucketStateCollection.insertOne({
+        _id: { d: ctx.definitionId, b: bucket },
+        last_op: 2n,
+        next_compact_check: new Date(0),
+        first_uncompacted_write: new Date(0),
+        bucket_stats: { count: 2, bytes: BigInt(documents[0].size + documents[1].size), chunks: 2 }
+      });
+    }
+
+    using claim = vi.spyOn(CompactionLease, 'claim');
+    await using session = db.client.startSession();
+    session.startTransaction();
+    // Like a replication flush: these buckets are locked until the transaction ends.
+    await bucketStateCollection.updateMany({}, { $set: { first_uncompacted_write: new Date(1) } }, { session });
+    const run = bucketStorage.compactInitialReplication({ forceChunkCompaction: true, maxOpId: 2n });
+    const settled = Promise.allSettled([run]);
+    await vi.waitFor(() => expect(claim).toHaveBeenCalledTimes(bucketCount));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    // The rest of the transaction needs a connection too. If the claims hold all of them while they wait for this
+    // transaction, then neither side can continue until MongoDB aborts the transaction.
+    const next = bucketStateCollection.countDocuments({}, { session }).then(
+      () => 'done',
+      (error) => error
+    );
+    const timeout = new Promise((resolve) => setTimeout(resolve, 2_000, 'blocked'));
+    const result = await Promise.race([next, timeout]);
+    if (result === 'done') {
+      await session.commitTransaction();
+    } else {
+      // Every connection of this client is taken, so end the transaction from another one.
+      const other = connectMongoForTests(env.MONGO_TEST_URL, env.CI);
+      await other.client.db('admin').command({ killSessions: [session.id] });
+      await other.client.close();
+    }
+    await settled;
+
+    expect(result).toBe('done');
+    await expect(run).resolves.toEqual({ buckets: bucketCount });
   });
 
   test.each([2, 3])('failed chunk worker stops queued work and drains siblings (%s workers)', async (workerCount) => {

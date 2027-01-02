@@ -83,21 +83,27 @@ export class CompactionLease implements AsyncDisposable {
     durationMs: number
   ): Promise<CompactionLease | null> {
     const id = new mongo.ObjectId();
-    const state = await collection.findOneAndUpdate(
-      {
-        $and: [filter, AVAILABLE_LEASE_EXPR]
-      },
-      [
+    // Many buckets are claimed at the same time. Outside a transaction, each claim that conflicts with a replication
+    // transaction waits inside MongoDB, holding its connection. Together they can use up the connection pool, and then
+    // the replication transaction they wait for can't get a connection to finish. In a transaction, a conflict fails
+    // directly, which returns the connection to the pool before the next attempt.
+    const state = await withBucketStateTransaction(collection, (session) =>
+      collection.findOneAndUpdate(
         {
-          $set: {
-            compact_lease: {
-              id,
-              expires_at: { $dateAdd: { startDate: '$$NOW', unit: 'millisecond', amount: durationMs } }
+          $and: [filter, AVAILABLE_LEASE_EXPR]
+        },
+        [
+          {
+            $set: {
+              compact_lease: {
+                id,
+                expires_at: { $dateAdd: { startDate: '$$NOW', unit: 'millisecond', amount: durationMs } }
+              }
             }
           }
-        }
-      ],
-      { sort, returnDocument: 'after' }
+        ],
+        { sort, returnDocument: 'after', session }
+      )
     );
     return state == null ? null : new CompactionLease(collection, state, id, durationMs);
   }
@@ -206,15 +212,22 @@ export class CompactionLease implements AsyncDisposable {
   }
 
   private async renew() {
-    const result = await this.collection.updateOne(this.filter, [
-      {
-        $set: {
-          'compact_lease.expires_at': {
-            $dateAdd: { startDate: '$$NOW', unit: 'millisecond', amount: this.durationMs }
+    // The leases of a group renew at around the same time, so the same applies here as for claiming them.
+    const result = await withBucketStateTransaction(this.collection, (session) =>
+      this.collection.updateOne(
+        this.filter,
+        [
+          {
+            $set: {
+              'compact_lease.expires_at': {
+                $dateAdd: { startDate: '$$NOW', unit: 'millisecond', amount: this.durationMs }
+              }
+            }
           }
-        }
-      }
-    ]);
+        ],
+        { session }
+      )
+    );
     // A finalization in progress owns the authoritative fenced result.
     if (result.matchedCount != 1 && !this.finalizing) {
       throw new CompactionLeaseLostError(`Lost compaction lease for bucket ${this.state._id.b}`);
