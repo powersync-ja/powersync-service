@@ -1395,9 +1395,21 @@ export class MongoBucketBatchV3 extends MongoBucketBatch {
         }
       }
 
-      await this.updateStreamMetadataInTransaction(this.snapshotDoneUpdate(no_checkpoint_before_lsn), {
-        'sync_configs._id': { $in: this.syncConfigIds }
-      });
+      // A sync config that already is complete did not wait for this snapshot, so it can keep creating checkpoints. That is
+      // the active one, while another one is added. Anything it does need to wait for, it got from markTableSnapshotDone().
+      await this.updateStreamMetadataInTransaction(
+        this.syncConfigMetadataUpdate(this.syncConfigIds, {
+          snapshot_done: true,
+          no_checkpoint_before: {
+            $cond: [
+              '$$config.snapshot_done',
+              '$$config.no_checkpoint_before',
+              { $max: ['$$config.no_checkpoint_before', { $literal: no_checkpoint_before_lsn }] }
+            ]
+          }
+        }),
+        { 'sync_configs._id': { $in: this.syncConfigIds } }
+      );
     });
   }
 

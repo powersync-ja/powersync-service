@@ -1332,6 +1332,68 @@ streams:
   });
 
   test.runIf(storageVersion >= 3)(
+    'the active sync config keeps creating checkpoints when another one finishes its snapshot',
+    async () => {
+      await using factory = await storageConfig.factory();
+      const active = /* yaml */ `
+        # sync config fixture.
+        config:
+          edition: 3
+
+        streams:
+          by_owner:
+            query: SELECT * FROM todos WHERE owner_id = subscription.parameter('owner_id')
+      `;
+      const withProjects = /* yaml */ `
+        # sync config fixture.
+        config:
+          edition: 3
+
+        streams:
+          by_owner:
+            query: SELECT * FROM todos WHERE owner_id = subscription.parameter('owner_id')
+          by_project:
+            query: SELECT * FROM projects WHERE id = subscription.parameter('project_id')
+      `;
+      const first = await factory.updateSyncRules(updateSyncRulesFromYaml(active, { storageVersion }));
+      const firstStorage = (await getTestStorage(factory, first)) as MongoSyncBucketStorage;
+      await using firstWriter = await firstStorage.createWriter(test_utils.BATCH_OPTIONS);
+      await firstWriter.markAllSnapshotDone('1/1');
+      await firstWriter.commit('1/1');
+
+      const second = await factory.updateSyncRules(updateSyncRulesFromYaml(withProjects, { storageVersion }));
+      expect(second.replicationStreamId).toBe(first.replicationStreamId);
+      const bucketStorage = await getTestStorage(factory, second);
+      await using writer = await bucketStorage.createWriter(test_utils.BATCH_OPTIONS);
+      const resolved = await writer.resolveTables({
+        connection_id: 1,
+        source: sourceDescriptor('projects', { objectId: 'projects-relation' }),
+        idGenerator: objectIdGenerator('6544e3899293153fa7b3834e')
+      });
+      const statuses = async () => {
+        const configs = await getMongoSyncConfigContents(factory, first.replicationStreamId);
+        const all = await Promise.all(configs.map((config) => config.getSyncConfigStatus()));
+        return Object.fromEntries(all.map((status) => [status!.state, status!.last_checkpoint_lsn]));
+      };
+
+      // The projects table is copied up to 3/1, while the change stream is still at 2/1.
+      await writer.markTableSnapshotDone(resolved.tables, '3/1');
+      await writer.markSnapshotDone('3/1');
+      await writer.commit('2/1');
+      expect(await statuses()).toEqual({
+        [storage.SyncRuleState.ACTIVE]: '2/1',
+        [storage.SyncRuleState.PROCESSING]: null
+      });
+
+      await writer.commit('3/1');
+      expect(await statuses()).toEqual({
+        [storage.SyncRuleState.STOP]: '3/1',
+        [storage.SyncRuleState.ACTIVE]: '3/1'
+      });
+    }
+  );
+
+  test.runIf(storageVersion >= 3)(
     'keeps compatible active and deploying sync configs in one replication stream',
     async () => {
       await using factory = await storageConfig.factory();
